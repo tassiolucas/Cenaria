@@ -15,11 +15,22 @@ BUNDLE_ID = "app.cenaria"
 PROFILE_NAME = "Cenaria App Store CI"
 
 
+def p8_key():
+    """Aceita o .p8 colado de qualquer jeito (linha única, espaços, CRLF) e devolve um PEM válido."""
+    raw = os.environ["ASC_KEY_P8"].replace("\\n", "\n")
+    body = raw
+    for marker in ("-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----"):
+        body = body.replace(marker, "")
+    body = "".join(body.split())
+    lines = [body[i:i + 64] for i in range(0, len(body), 64)]
+    return "-----BEGIN PRIVATE KEY-----\n" + "\n".join(lines) + "\n-----END PRIVATE KEY-----\n"
+
+
 def token():
     now = int(time.time())
     return jwt.encode(
         {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now + 1100, "aud": "appstoreconnect-v1"},
-        os.environ["ASC_KEY_P8"], algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"})
+        p8_key(), algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"})
 
 
 def api(method, path, body=None):
@@ -103,7 +114,13 @@ if __name__ == "__main__":
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("create-cert"); c.add_argument("--key", required=True); c.add_argument("--out-cert", required=True)
     p = sub.add_parser("profile"); p.add_argument("--cert", required=True); p.add_argument("--out", required=True)
+    w = sub.add_parser("write-p8"); w.add_argument("--out", required=True)
     a = ap.parse_args()
+    if a.cmd == "write-p8":
+        fd = os.open(a.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(p8_key())
+        sys.exit(0)
     if a.cmd == "create-cert":
         create_cert(a.key, a.out_cert)
     else:
