@@ -170,7 +170,7 @@ String CenariaVideo::save_to_gallery(const String &p_path) {
 	if (![[NSFileManager defaultManager] fileExistsAtPath:url.path]) {
 		return "arquivo não encontrado";
 	}
-	ObjectID self_id = get_instance_id();
+	uint64_t self_id = get_instance_id();
 	void (^report)(String) = ^(String error) {
 		Object *obj = ObjectDB::get_instance(self_id);
 		if (obj) {
