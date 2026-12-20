@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Assinatura de distribuição do Cenaria pela API do App Store Connect (roda no CI).
+
+  create-cert --key KEY.pem --out-cert CERT.pem   cria um certificado Apple Distribution a partir de uma chave nova
+  profile --cert CERT.pem --out PROFILE            garante o perfil App Store "Cenaria App Store CI" para app.cenaria
+
+Lê ASC_KEY_ID, ASC_ISSUER_ID e ASC_KEY_P8 do ambiente. Nunca imprime segredos.
+"""
+import argparse, base64, json, os, subprocess, sys, time, urllib.error, urllib.request
+
+import jwt  # pyjwt[crypto]
+
+API = "https://api.appstoreconnect.apple.com/v1"
+BUNDLE_ID = "app.cenaria"
+PROFILE_NAME = "Cenaria App Store CI"
+
+
+def token():
+    now = int(time.time())
+    return jwt.encode(
+        {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now + 1100, "aud": "appstoreconnect-v1"},
+        os.environ["ASC_KEY_P8"], algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"})
+
+
+def api(method, path, body=None):
+    req = urllib.request.Request(API + path if path.startswith("/") else path, method=method,
+                                 data=json.dumps(body).encode() if body is not None else None)
+    req.add_header("Authorization", "Bearer " + token())
+    req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            raw = r.read()
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")
+        try:
+            errs = json.loads(detail).get("errors", [])
+            detail = "; ".join(f"{x.get('title')}: {x.get('detail')}" for x in errs) or detail
+        except ValueError:
+            pass
+        sys.exit(f"API {method} {path.split('?')[0]} -> {e.code}: {detail}")
+
+
+def openssl(*args, inp=None):
+    return subprocess.run(["openssl", *args], input=inp, capture_output=True, check=True).stdout
+
+
+def create_cert(key_path, out_cert):
+    csr = openssl("req", "-new", "-key", key_path, "-subj", "/CN=Cenaria CI/O=Cenaria", "-outform", "PEM")
+    body = b"".join(l for l in csr.splitlines() if not l.startswith(b"-----")).decode()
+    res = api("POST", "/certificates", {"data": {"type": "certificates",
+              "attributes": {"csrContent": body, "certificateType": "DISTRIBUTION"}}})
+    der = base64.b64decode(res["data"]["attributes"]["certificateContent"])
+    pem = openssl("x509", "-inform", "DER", "-outform", "PEM", inp=der)
+    with open(out_cert, "wb") as f:
+        f.write(pem)
+    print("certificado Apple Distribution criado:", res["data"]["id"])
+
+
+def cert_id_for(cert_path):
+    serial = openssl("x509", "-in", cert_path, "-noout", "-serial").decode().strip().split("=")[1].upper().lstrip("0")
+    certs = api("GET", "/certificates?limit=200&filter[certificateType]=DISTRIBUTION")["data"]
+    for c in certs:
+        if c["attributes"].get("serialNumber", "").upper().lstrip("0") == serial:
+            return c["id"]
+    sys.exit("o certificado do Cenaria não está mais na conta (foi revogado?): apague a branch 'assinatura' e rode de novo")
+
+
+def bundle_id():
+    for b in api("GET", f"/bundleIds?limit=200&filter[identifier]={BUNDLE_ID}")["data"]:
+        if b["attributes"]["identifier"] == BUNDLE_ID:
+            return b["id"]
+    sys.exit(f"Bundle ID {BUNDLE_ID} não registrado no portal de desenvolvedor")
+
+
+def ensure_profile(cert_path, out):
+    cid = cert_id_for(cert_path)
+    bid = bundle_id()
+    q = urllib.parse.quote(PROFILE_NAME)
+    for p in api("GET", f"/profiles?limit=200&filter[name]={q}&include=certificates,bundleId")["data"]:
+        rel_certs = [c["id"] for c in p["relationships"]["certificates"].get("data", []) or []]
+        rel_bundle = (p["relationships"]["bundleId"].get("data") or {}).get("id")
+        if p["attributes"]["profileState"] == "ACTIVE" and cid in rel_certs and rel_bundle == bid:
+            content = p["attributes"]["profileContent"]
+            break
+        api("DELETE", f"/profiles/{p['id']}")
+    else:
+        res = api("POST", "/profiles", {"data": {"type": "profiles",
+                  "attributes": {"name": PROFILE_NAME, "profileType": "IOS_APP_STORE"},
+                  "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bid}},
+                                    "certificates": {"data": [{"type": "certificates", "id": cid}]}}}})
+        content = res["data"]["attributes"]["profileContent"]
+        print("perfil criado:", PROFILE_NAME)
+    with open(out, "wb") as f:
+        f.write(base64.b64decode(content))
+    print("perfil pronto:", PROFILE_NAME)
+
+
+import urllib.parse  # noqa: E402
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("create-cert"); c.add_argument("--key", required=True); c.add_argument("--out-cert", required=True)
+    p = sub.add_parser("profile"); p.add_argument("--cert", required=True); p.add_argument("--out", required=True)
+    a = ap.parse_args()
+    if a.cmd == "create-cert":
+        create_cert(a.key, a.out_cert)
+    else:
+        ensure_profile(a.cert, a.out)

@@ -71,7 +71,57 @@ jobs:
           ls -la build/ios | tee -a logs/20-export.log
           test -d build/ios/Cenaria.xcodeproj
 
-      - name: Arquivar e enviar ao TestFlight
+      - name: Certificado e perfil de distribuição (criados pela API na primeira vez)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -eo pipefail
+          umask 077
+          pip3 install --break-system-packages -q "pyjwt[crypto]" 2>/dev/null || pip3 install -q "pyjwt[crypto]"
+          # A chave privada do certificado fica cifrada (AES-256) na branch 'assinatura'; a senha deriva da chave da API.
+          PASS=$(printf '%s' "$ASC_KEY_P8" | shasum -a 256 | cut -c1-48)
+          echo "::add-mask::$PASS"
+          S="$RUNNER_TEMP/sign" && mkdir -p "$S"
+          if git fetch -q origin assinatura 2>/dev/null && git show origin/assinatura:dist.key.enc > "$S/key.enc" 2>/dev/null; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -pass env:PASS -in "$S/key.enc" -out "$S/dist.key"
+            git show origin/assinatura:dist.cer.pem > "$S/dist.cer.pem"
+            echo "certificado existente reaproveitado" | tee -a logs/30-signing.log
+          else
+            openssl genrsa -out "$S/dist.key" 2048 2>/dev/null
+            python3 ci/apple_signing.py create-cert --key "$S/dist.key" --out-cert "$S/dist.cer.pem" 2>&1 | tee -a logs/30-signing.log
+            openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:PASS -in "$S/dist.key" -out "$S/key.enc"
+            (cd "$S" && rm -rf repo && mkdir repo && cp key.enc repo/dist.key.enc && cp dist.cer.pem repo/ && cd repo \
+              && git init -q -b assinatura && git config user.name ci && git config user.email ci@users.noreply.github.com \
+              && printf 'Certificado Apple Distribution do Cenaria. A chave privada está cifrada; só o CI abre.\n' > README.md \
+              && git add -A && git commit -qm "certificado de distribuição" \
+              && git push -q "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:assinatura)
+          fi
+          python3 ci/apple_signing.py profile --cert "$S/dist.cer.pem" --out "$S/perfil.mobileprovision" 2>&1 | tee -a logs/30-signing.log
+          # p12 no formato que o security do macOS aceita
+          openssl pkcs12 -export -inkey "$S/dist.key" -in "$S/dist.cer.pem" -out "$S/dist.p12" -passout env:PASS \
+            -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 2>/dev/null \
+            || openssl pkcs12 -export -legacy -inkey "$S/dist.key" -in "$S/dist.cer.pem" -out "$S/dist.p12" -passout env:PASS
+          kc="$RUNNER_TEMP/ios-dist.keychain-db"
+          kcpass=$(openssl rand -hex 24); echo "::add-mask::$kcpass"
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          security list-keychains -d user -s "$kc" "$HOME/Library/Keychains/login.keychain-db"
+          security import "$S/dist.p12" -k "$kc" -P "$PASS" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpass" "$kc" >/dev/null
+          security find-identity -v -p codesigning "$kc" | sed 's/"[^"]*"/"..."/' | tee -a logs/30-signing.log
+          security find-identity -v -p codesigning "$kc" | grep -q 'Apple Distribution'
+          security cms -D -i "$S/perfil.mobileprovision" > "$S/perfil.plist"
+          uuid=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$S/perfil.plist")
+          for d in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+            mkdir -p "$d" && cp "$S/perfil.mobileprovision" "$d/$uuid.mobileprovision"
+          done
+          rm -f "$S/dist.key" "$S/dist.p12" "$S/perfil.plist"
+          echo "KEYCHAIN_PATH=$kc" >> "$GITHUB_ENV"
+
+      - name: Archive assinado e envio ao TestFlight
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -79,19 +129,27 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           set -o pipefail
-          KEY="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
-          printf '%s\n' "$ASC_KEY_P8" > "$KEY"
-          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
-          xcodebuild -list -project build/ios/Cenaria.xcodeproj 2>&1 | tee logs/30-archive.log
+          xcodebuild -list -project build/ios/Cenaria.xcodeproj 2>&1 | tee logs/40-archive.log
           SCHEME=$(xcodebuild -list -json -project build/ios/Cenaria.xcodeproj | python3 -c "import json,sys;print(json.load(sys.stdin)['project']['schemes'][0])")
           xcodebuild archive -project build/ios/Cenaria.xcodeproj -scheme "$SCHEME" -configuration Release \
-            -destination "generic/platform=iOS" -archivePath build/Cenaria.xcarchive "${AUTH[@]}" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development" \
-            PROVISIONING_PROFILE_SPECIFIER="" 2>&1 | tee -a logs/30-archive.log | grep -E "error|warning: .*sign|ARCHIVE" || true
-          test -d build/Cenaria.xcarchive || { tail -80 logs/30-archive.log; exit 1; }
+            -destination "generic/platform=iOS" -archivePath build/Cenaria.xcarchive \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="Cenaria App Store CI" OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN_PATH" \
+            2>&1 | tee -a logs/40-archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
+          test -d build/Cenaria.xcarchive || { grep -E "error" logs/40-archive.log | tail -30; exit 1; }
           xcodebuild -exportArchive -archivePath build/Cenaria.xcarchive -exportOptionsPlist ci/ExportOptions.plist \
-            -exportPath build/export "${AUTH[@]}" 2>&1 | tee logs/40-upload.log
-          rm -f "$KEY"
+            -exportPath build/export 2>&1 | tee logs/50-export.log
+          IPA=$(ls build/export/*.ipa | head -1); test -n "$IPA"
+          mkdir -p ~/.appstoreconnect/private_keys
+          ( umask 077; printf '%s\n' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8 )
+          xcrun altool --upload-app -f "$IPA" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee logs/60-upload.log
+          grep -qiE "No errors uploading|UPLOAD SUCCEEDED" logs/60-upload.log
+
+      - name: Limpeza de chaves
+        if: always()
+        run: |
+          rm -rf ~/.appstoreconnect/private_keys "$RUNNER_TEMP/sign"
+          [ -n "$KEYCHAIN_PATH" ] && security delete-keychain "$KEYCHAIN_PATH" || true
 
       - name: Publicar logs na branch ci-logs
         if: always()
