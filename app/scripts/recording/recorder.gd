@@ -49,7 +49,15 @@ func record(viewport: SubViewport, sample_fn: Callable, duration: float, fps: in
 		var img := viewport.get_texture().get_image()
 		if native:
 			img.convert(Image.FORMAT_RGBA8)
-			native.add_frame(img.get_data(), i)
+			var ferr: String = native.add_frame(img.get_data(), i)
+			if ferr != "":
+				native.finish()
+				viewport.render_target_update_mode = previous_mode
+				viewport.size = previous_size
+				if container:
+					container.stretch = was_stretch
+				_done("", "quadro %d: %s" % [i, ferr])
+				return
 		else:
 			img.save_png("%s/%05d.png" % [png_dir, i])
 		progress.emit(i + 1, total)

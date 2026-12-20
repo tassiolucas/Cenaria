@@ -131,6 +131,10 @@ func _start_recording(duration: float, fps: int) -> void:
 func _on_recorded(path: String, error: String) -> void:
 	record_button.disabled = false
 	status_label.text = tr("RECORD_DONE") + ": " + path if error == "" else error
+	# no aparelho, copia o MP4 para a galeria para conferir o resultado
+	if error == "" and Engine.has_singleton(Recorder.NATIVE_SINGLETON):
+		var gerr: String = Engine.get_singleton(Recorder.NATIVE_SINGLETON).save_to_gallery(path)
+		status_label.text = tr("RECORD_DONE") + (" · Galeria › Filmes/Cenaria" if gerr == "" else " · " + gerr)
 	print("RECORDED ", path, " ", error)
 	if "--record-test" in OS.get_cmdline_user_args():
 		get_tree().quit(0 if error == "" else 1)

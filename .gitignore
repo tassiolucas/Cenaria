@@ -7,3 +7,8 @@
 *.keystore
 *.jks
 .DS_Store
+app/android/
+native/android/.gradle/
+native/android/build/
+native/android/*/build/
+native/android/local.properties
