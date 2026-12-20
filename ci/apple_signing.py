@@ -26,11 +26,28 @@ def p8_key():
     return "-----BEGIN PRIVATE KEY-----\n" + "\n".join(lines) + "\n-----END PRIVATE KEY-----\n"
 
 
+INDIVIDUAL = False  # chave individual (Users and Access > Individual Keys) usa sub=user em vez de iss
+
+
 def token():
     now = int(time.time())
-    return jwt.encode(
-        {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now + 1100, "aud": "appstoreconnect-v1"},
-        p8_key(), algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"})
+    claims = {"iat": now, "exp": now + 1100, "aud": "appstoreconnect-v1"}
+    if INDIVIDUAL:
+        claims["sub"] = "user"
+    else:
+        claims["iss"] = os.environ["ASC_ISSUER_ID"].strip()
+    return jwt.encode(claims, p8_key(), algorithm="ES256",
+                      headers={"kid": os.environ["ASC_KEY_ID"].strip(), "typ": "JWT"})
+
+
+def diagnose():
+    import re
+    kid = os.environ.get("ASC_KEY_ID", "").strip()
+    iss = os.environ.get("ASC_ISSUER_ID", "").strip()
+    pem = p8_key()
+    print("diagnóstico (sem valores): key_id com 10 caracteres alfanuméricos:", bool(re.fullmatch(r"[A-Z0-9]{10}", kid)),
+          "| issuer em formato UUID:", bool(re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", iss)),
+          "| p8 com", len(pem), "caracteres")
 
 
 def api(method, path, body=None):
@@ -43,6 +60,12 @@ def api(method, path, body=None):
             raw = r.read()
             return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as e:
+        global INDIVIDUAL
+        if e.code == 401 and not INDIVIDUAL:
+            diagnose()
+            print("401 com chave de equipe; tentando como chave individual")
+            INDIVIDUAL = True
+            return api(method, path, body)
         detail = e.read().decode(errors="replace")
         try:
             errs = json.loads(detail).get("errors", [])
