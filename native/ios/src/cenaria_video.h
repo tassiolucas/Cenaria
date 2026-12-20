@@ -1,0 +1,28 @@
+#pragma once
+#include <godot_cpp/classes/object.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/string.hpp>
+
+namespace godot {
+
+/// Grava quadros RGBA num MP4 H.264 com AVAssetWriter.
+/// Interface igual à do plugin Android: begin / add_frame / finish retornam "" em caso de sucesso.
+class CenariaVideo : public Object {
+	GDCLASS(CenariaVideo, Object);
+
+	void *impl = nullptr; // CenariaVideoWriter (Objective-C), guardado com ARC via bridge
+
+protected:
+	static void _bind_methods();
+
+public:
+	String begin(const String &p_path, int p_width, int p_height, int p_fps, int p_bitrate);
+	String add_frame(const PackedByteArray &p_rgba, int p_index);
+	String finish();
+	/// Assíncrono no iOS: retorna "pending" e emite gallery_saved(error) quando termina.
+	String save_to_gallery(const String &p_path);
+
+	~CenariaVideo();
+};
+
+} // namespace godot

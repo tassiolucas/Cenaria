@@ -12,3 +12,10 @@ native/android/.gradle/
 native/android/build/
 native/android/*/build/
 native/android/local.properties
+app/addons/cenaria_video/bin/ios/
+native/ios/godot-cpp/
+native/ios/bin/
+native/ios/.sconsign*
+native/ios/src/*.o
+native/ios/src/*.os
+logs/

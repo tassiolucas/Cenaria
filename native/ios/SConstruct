@@ -1,0 +1,14 @@
+#!/usr/bin/env python
+# Plugin de vídeo do Cenaria para iOS (GDExtension, godot-cpp).
+# Uso: scons platform=ios arch=arm64 target=template_release
+import os
+
+env = SConscript("godot-cpp/SConstruct")
+env.Append(CPPPATH=["src/"])
+env.Append(CCFLAGS=["-fobjc-arc"])
+env.Append(LINKFLAGS=["-framework", "AVFoundation", "-framework", "CoreMedia", "-framework", "CoreVideo", "-framework", "Photos"])
+
+sources = Glob("src/*.cpp") + Glob("src/*.mm")
+out = "bin/libcenaria_video.{}.{}.a".format(env["platform"], env["target"])
+library = env.StaticLibrary(out, source=sources)
+Default(library)

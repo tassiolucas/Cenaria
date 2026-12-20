@@ -1,0 +1,18 @@
+[configuration]
+
+entry_symbol = "cenaria_video_library_init"
+compatibility_minimum = "4.5"
+
+[libraries]
+
+ios.debug = "res://addons/cenaria_video/bin/ios/libcenaria_video.ios.template_debug.xcframework"
+ios.release = "res://addons/cenaria_video/bin/ios/libcenaria_video.ios.template_release.xcframework"
+
+[dependencies]
+
+ios.debug = {
+"res://addons/cenaria_video/bin/ios/libgodot-cpp.ios.template_debug.xcframework": ""
+}
+ios.release = {
+"res://addons/cenaria_video/bin/ios/libgodot-cpp.ios.template_release.xcframework": ""
+}

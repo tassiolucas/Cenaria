@@ -1,0 +1,106 @@
+name: ios-testflight
+# Compila o app para iPad e envia para o TestFlight.
+# Segredos: APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (chave Admin do App Store Connect).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.8"
+
+jobs:
+  testflight:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode mais recente
+        run: |
+          mkdir -p logs
+          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version | tee logs/00-xcode.log
+
+      - name: Cache do Godot e dos templates
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/Library/Application Support/Godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-macos
+
+      - name: Instalar Godot
+        run: |
+          set -o pipefail
+          if [ ! -x ~/godot/Godot.app/Contents/MacOS/Godot ]; then
+            mkdir -p ~/godot && cd ~/godot
+            curl -sL -o godot.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_macos.universal.zip
+            unzip -q godot.zip && rm godot.zip
+          fi
+          T="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          if [ ! -f "$T/ios.zip" ]; then
+            mkdir -p "$T" && cd /tmp
+            curl -sL -o tpl.tpz https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+            unzip -q tpl.tpz && mv templates/* "$T"/ && rm -rf tpl.tpz templates
+          fi
+          echo "GODOT=$HOME/godot/Godot.app/Contents/MacOS/Godot" >> $GITHUB_ENV
+
+      - name: Plugin de vídeo (GDExtension iOS)
+        run: |
+          set -o pipefail
+          pip3 install --break-system-packages scons 2>/dev/null || pip3 install scons
+          ./native/ios/build_ios.sh 2>&1 | tee logs/10-plugin.log
+
+      - name: Exportar projeto Xcode pelo Godot
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -o pipefail
+          test -n "$APPLE_TEAM_ID" || { echo "segredo APPLE_TEAM_ID ausente" | tee logs/20-export.log; exit 1; }
+          sed -i '' "s/TEAM_ID_PLACEHOLDER/$APPLE_TEAM_ID/" app/export_presets.cfg ci/ExportOptions.plist
+          sed -i '' "s/^application\/version=\"1\"/application\/version=\"${GITHUB_RUN_NUMBER}\"/" app/export_presets.cfg
+          mkdir -p build/ios
+          "$GODOT" --headless --path app --import 2>&1 | tail -5 | tee logs/20-export.log || true
+          "$GODOT" --headless --path app --export-release "iOS" ../build/ios/Cenaria.xcodeproj 2>&1 | tee -a logs/20-export.log
+          ls -la build/ios | tee -a logs/20-export.log
+          test -d build/ios/Cenaria.xcodeproj
+
+      - name: Arquivar e enviar ao TestFlight
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -o pipefail
+          KEY="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -list -project build/ios/Cenaria.xcodeproj 2>&1 | tee logs/30-archive.log
+          SCHEME=$(xcodebuild -list -json -project build/ios/Cenaria.xcodeproj | python3 -c "import json,sys;print(json.load(sys.stdin)['project']['schemes'][0])")
+          xcodebuild archive -project build/ios/Cenaria.xcodeproj -scheme "$SCHEME" -configuration Release \
+            -destination "generic/platform=iOS" -archivePath build/Cenaria.xcarchive "${AUTH[@]}" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development" \
+            PROVISIONING_PROFILE_SPECIFIER="" 2>&1 | tee -a logs/30-archive.log | grep -E "error|warning: .*sign|ARCHIVE" || true
+          test -d build/Cenaria.xcarchive || { tail -80 logs/30-archive.log; exit 1; }
+          xcodebuild -exportArchive -archivePath build/Cenaria.xcarchive -exportOptionsPlist ci/ExportOptions.plist \
+            -exportPath build/export "${AUTH[@]}" 2>&1 | tee logs/40-upload.log
+          rm -f "$KEY"
+
+      - name: Publicar logs na branch ci-logs
+        if: always()
+        run: |
+          echo "${{ job.status }} run=${GITHUB_RUN_NUMBER} sha=${GITHUB_SHA}" > logs/STATUS
+          # nunca publicar segredos: os logs só têm saída de build
+          mkdir -p /tmp/ci-logs && cp -r logs/* /tmp/ci-logs/
+          cd /tmp/ci-logs
+          git init -q -b ci-logs
+          git config user.name "ci" && git config user.email "ci@users.noreply.github.com"
+          git add -A && git commit -qm "logs run ${GITHUB_RUN_NUMBER}: ${{ job.status }}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:ci-logs
