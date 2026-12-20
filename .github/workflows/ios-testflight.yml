@@ -40,8 +40,13 @@ jobs:
           set -o pipefail
           if [ ! -x ~/godot/Godot.app/Contents/MacOS/Godot ]; then
             mkdir -p ~/godot && cd ~/godot
-            curl -sL -o godot.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_macos.universal.zip
-            unzip -q godot.zip && rm godot.zip
+            # o nome do pacote macOS muda entre versões: descobre pela API de releases
+            URL=$(curl -s https://api.github.com/repos/godotengine/godot/releases/tags/${GODOT_VERSION}-stable \
+              | python3 -c "import json,sys;a=[x['browser_download_url'] for x in json.load(sys.stdin)['assets'] if ('macos' in x['name'].lower() or 'osx' in x['name'].lower()) and x['name'].endswith('.zip') and 'mono' not in x['name'].lower() and 'template' not in x['name'].lower()];print(a[0])")
+            echo "Godot macOS: $URL" | tee -a $GITHUB_WORKSPACE/logs/05-godot.log
+            curl -sL -o godot.zip "$URL" && unzip -q godot.zip && rm godot.zip
+            ls | tee -a $GITHUB_WORKSPACE/logs/05-godot.log
+            APP=$(ls -d *.app | head -1); [ "$APP" = "Godot.app" ] || mv "$APP" Godot.app
           fi
           T="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
           if [ ! -f "$T/ios.zip" ]; then
