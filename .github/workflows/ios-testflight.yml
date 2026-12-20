@@ -146,8 +146,9 @@ jobs:
             -exportPath build/export 2>&1 | tee logs/50-export.log
           IPA=$(ls build/export/*.ipa | head -1); test -n "$IPA"
           mkdir -p ~/.appstoreconnect/private_keys
-          python3 ci/apple_signing.py write-p8 --out ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
-          xcrun altool --upload-app -f "$IPA" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee logs/60-upload.log
+          KID=$(python3 ci/apple_signing.py key-id); echo "::add-mask::$KID"
+          python3 ci/apple_signing.py write-p8 --out ~/.appstoreconnect/private_keys/AuthKey_${KID}.p8
+          xcrun altool --upload-app -f "$IPA" -t ios --apiKey "$KID" --apiIssuer "$(echo $ASC_ISSUER_ID | tr -d '[:space:]')" 2>&1 | tee logs/60-upload.log
           grep -qiE "No errors uploading|UPLOAD SUCCEEDED" logs/60-upload.log
 
       - name: Limpeza de chaves

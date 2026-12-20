@@ -26,6 +26,14 @@ def p8_key():
     return "-----BEGIN PRIVATE KEY-----\n" + "\n".join(lines) + "\n-----END PRIVATE KEY-----\n"
 
 
+def key_id():
+    """Aceita o Key ID como veio: 'AuthKey_ABC123DEFG.p8', minúsculas, espaços."""
+    import re
+    raw = os.environ["ASC_KEY_ID"].strip()
+    m = re.search(r"([A-Za-z0-9]{10})", raw.replace("AuthKey_", "").replace(".p8", ""))
+    return (m.group(1) if m else raw).upper()
+
+
 INDIVIDUAL = False  # chave individual (Users and Access > Individual Keys) usa sub=user em vez de iss
 
 
@@ -37,12 +45,15 @@ def token():
     else:
         claims["iss"] = os.environ["ASC_ISSUER_ID"].strip()
     return jwt.encode(claims, p8_key(), algorithm="ES256",
-                      headers={"kid": os.environ["ASC_KEY_ID"].strip(), "typ": "JWT"})
+                      headers={"kid": key_id(), "typ": "JWT"})
 
 
 def diagnose():
     import re
-    kid = os.environ.get("ASC_KEY_ID", "").strip()
+    raw = os.environ.get("ASC_KEY_ID", "")
+    kid = key_id()
+    print("Key ID bruto: %d caracteres, começa com AuthKey: %s, tem minúsculas: %s, tem espaço: %s" % (
+        len(raw), raw.strip().startswith("AuthKey"), any(c.islower() for c in raw), any(c.isspace() for c in raw.strip())))
     iss = os.environ.get("ASC_ISSUER_ID", "").strip()
     pem = p8_key()
     print("diagnóstico (sem valores): key_id com 10 caracteres alfanuméricos:", bool(re.fullmatch(r"[A-Z0-9]{10}", kid)),
@@ -138,7 +149,11 @@ if __name__ == "__main__":
     c = sub.add_parser("create-cert"); c.add_argument("--key", required=True); c.add_argument("--out-cert", required=True)
     p = sub.add_parser("profile"); p.add_argument("--cert", required=True); p.add_argument("--out", required=True)
     w = sub.add_parser("write-p8"); w.add_argument("--out", required=True)
+    sub.add_parser("key-id")
     a = ap.parse_args()
+    if a.cmd == "key-id":
+        print(key_id())
+        sys.exit(0)
     if a.cmd == "write-p8":
         fd = os.open(a.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
