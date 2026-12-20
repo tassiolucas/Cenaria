@@ -1,0 +1,9 @@
+.godot/
+*.translation
+/build/
+*.apk
+*.aab
+*.ipa
+*.keystore
+*.jks
+.DS_Store

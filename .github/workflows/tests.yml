@@ -1,0 +1,30 @@
+name: tests
+on:
+  push:
+  pull_request:
+env:
+  GODOT_VERSION: "4.8"
+jobs:
+  godot-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Godot
+        run: |
+          curl -sL -o godot.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          unzip -q godot.zip && mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+      - name: Importar projeto
+        run: godot --headless --path app --import || true
+      - name: Testes
+        run: godot --headless --path app -s res://tests/run_tests.gd
+      - name: Prova de gravação (desktop, sequência de PNG)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb ffmpeg > /dev/null
+          xvfb-run -a -s "-screen 0 1400x1100x24" godot --path app --rendering-driver opengl3 --rendering-method gl_compatibility -- --record-test
+          D=$(ls -d ~/.local/share/godot/app_userdata/Cenaria/take_*_frames | head -1)
+          test "$(ls $D | wc -l)" -eq 60
+          ffmpeg -y -loglevel error -framerate 30 -i $D/%05d.png -c:v libx264 -pix_fmt yuv420p take.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: take-de-teste
+          path: take.mp4

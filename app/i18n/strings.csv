@@ -1,0 +1,12 @@
+keys,pt,en,es
+APP_NAME,Cenaria,Cenaria,Cenaria
+MENU_IMPORT,Importar modelo,Import model,Importar modelo
+MENU_ADD_LIGHT,Adicionar luz,Add light,Añadir luz
+MENU_ADD_CAMERA,Adicionar câmera,Add camera,Añadir cámara
+MODE_MOVE,Mover,Move,Mover
+MODE_ROTATE,Girar,Rotate,Girar
+MODE_SCALE,Escala,Scale,Escala
+TAKE_DUPLICATE,Duplicar take,Duplicate take,Duplicar toma
+RECORD,Gravar,Record,Grabar
+RECORDING,Gravando…,Recording…,Grabando…
+RECORD_DONE,Vídeo salvo,Video saved,Vídeo guardado

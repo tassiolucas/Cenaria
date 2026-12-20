@@ -1,0 +1,82 @@
+extends SceneTree
+## Testes headless: godot --headless --path app -s res://tests/run_tests.gd
+
+var failures := 0
+
+
+func check(cond: bool, label: String) -> void:
+	if cond:
+		print("  ok   ", label)
+	else:
+		failures += 1
+		printerr("  FALHA ", label)
+
+
+func _initialize() -> void:
+	print("Cenaria — testes")
+	var state = load("res://scripts/core/project_state.gd").new()
+	state.new_project("Teste")
+
+	# duplicar take mantém ids dos elementos e cria take novo
+	var el = state.add_element({"title": "Ana", "kind": "character", "transform": [0, 0, 0]})
+	var first = state.current_take()
+	var copy = state.duplicate_take(first.id)
+	check(copy.number == 2, "take duplicado recebe número 2")
+	check(copy.sourceTakeId == first.id, "take duplicado aponta para o de origem")
+	check(copy.elements[0].id == el.id, "elementos mantêm id entre takes")
+	copy.elements[0].title = "Ana (alterada)"
+	check(first.elements[0].title == "Ana", "alterar o take novo não muda o original")
+
+	# JSON ida e volta
+	var text: String = state.to_json()
+	var other = load("res://scripts/core/project_state.gd").new()
+	check(other.load_json(text) == "", "projeto carrega do JSON")
+	check(other.data.scenes[0].takes.size() == 2, "JSON preserva os takes")
+	check(other.load_json("{\"schemaVersion\": 99, \"scenes\": [{}]}") != "", "rejeita schema desconhecido")
+
+	# formatos de saída
+	check(Recorder.output_size("16:9", 1080) == Vector2i(1920, 1080), "16:9 1080p = 1920x1080")
+	check(Recorder.output_size("9:16", 1080) == Vector2i(1080, 1920), "9:16 = 1080x1920")
+	check(Recorder.output_size("2.39:1", 1080) == Vector2i(1920, 802), "2.39:1 = 1920x802 (altura par)")
+	check(Recorder.output_size("4:3", 1080) == Vector2i(1440, 1080), "4:3 = 1440x1080")
+
+	# glTF: exporta uma cena gerada e importa de volta pelo carregador genérico
+	var scene := Node3D.new()
+	scene.name = "Kit"
+	var chair := MeshInstance3D.new()
+	chair.name = "Cadeira vermelha"
+	chair.mesh = BoxMesh.new()
+	scene.add_child(chair)
+	var lamp := MeshInstance3D.new()
+	lamp.name = "Luminaria"
+	lamp.mesh = SphereMesh.new()
+	scene.add_child(lamp)
+	var doc := GLTFDocument.new()
+	var gstate := GLTFState.new()
+	doc.append_from_scene(scene, gstate)
+	var path := "user://kit_teste.glb"
+	check(doc.write_to_filesystem(gstate, path) == OK, "gera .glb de teste")
+	var loaded := GltfLoader.load_file(ProjectSettings.globalize_path(path))
+	check(loaded.error == "", "importa .glb em tempo de execução")
+	check("Cadeira vermelha" in loaded.titles and "Luminaria" in loaded.titles, "títulos vêm dos nomes do Blender: %s" % [loaded.titles])
+	if loaded.root:
+		loaded.root.free()
+	scene.free()
+
+	# caminho de câmera
+	var rig := CameraRig.new()
+	root.add_child(rig)
+	rig.set_points(PackedVector3Array([Vector3(0, 1, 5), Vector3(3, 1, 3), Vector3(5, 1, 0)]))
+	rig.duration = 4.0
+	rig.sample(0.0)
+	var p0: Vector3 = rig.camera.position
+	rig.sample(4.0)
+	var p1: Vector3 = rig.camera.position
+	check(p0.distance_to(Vector3(0, 1, 5)) < 0.05, "câmera começa no 1º ponto")
+	check(p1.distance_to(Vector3(5, 1, 0)) < 0.05, "câmera termina no último ponto")
+	rig.focal_length_mm = 50.0
+	rig.apply_lens()
+	check(abs(rig.camera.fov - 27.95) < 0.2, "lente 50 mm em Super 35 ≈ 28° horizontal")
+
+	print("%d falha(s)" % failures)
+	quit(1 if failures > 0 else 0)
