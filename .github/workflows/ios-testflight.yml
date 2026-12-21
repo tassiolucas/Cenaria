@@ -31,7 +31,7 @@ jobs:
 
   testflight:
     needs: chave
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
