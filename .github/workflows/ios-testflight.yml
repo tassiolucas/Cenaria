@@ -96,7 +96,10 @@ jobs:
           mkdir -p ~/.appstoreconnect/private_keys
           python3 ci/apple_signing.py write-p8 --out ~/.appstoreconnect/private_keys/AuthKey_${KID}.p8
           openssl pkey -in ~/.appstoreconnect/private_keys/AuthKey_${KID}.p8 -pubout -outform DER 2>/dev/null | shasum -a 256 | cut -c1-12 | sed 's/^/impressão digital pública da chave: /' | tee -a logs/30-signing.log
-          xcrun altool --list-providers --apiKey "$KID" --apiIssuer "$(echo $ASC_ISSUER_ID | tr -d '[:space:]')" 2>&1 | grep -viE "issuer|provider[ _]?id|team" | tail -5 | sed 's/^/altool: /' | tee -a logs/30-signing.log || true
+          # notarytool usa a mesma autenticação por chave de API (JWT da Apple, implementação dela)
+          xcrun notarytool history --key ~/.appstoreconnect/private_keys/AuthKey_${KID}.p8 --key-id "$KID" \
+            --issuer "$(echo $ASC_ISSUER_ID | tr -d '[:space:]')" --output-format json 2>&1 | head -c 400 | sed 's/^/notarytool: /' | tee -a logs/30-signing.log || true
+          echo | tee -a logs/30-signing.log
           if git fetch -q origin assinatura 2>/dev/null && git show origin/assinatura:dist.key.enc > "$S/key.enc" 2>/dev/null; then
             openssl enc -d -aes-256-cbc -pbkdf2 -pass env:PASS -in "$S/key.enc" -out "$S/dist.key"
             git show origin/assinatura:dist.cer.pem > "$S/dist.cer.pem"

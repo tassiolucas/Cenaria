@@ -39,7 +39,7 @@ INDIVIDUAL = False  # chave individual (Users and Access > Individual Keys) usa 
 
 def token():
     now = int(time.time())
-    claims = {"iat": now, "exp": now + 1100, "aud": "appstoreconnect-v1"}
+    claims = {"iat": now - 30, "exp": now + 900, "aud": "appstoreconnect-v1"}
     if INDIVIDUAL:
         claims["sub"] = "user"
     else:
