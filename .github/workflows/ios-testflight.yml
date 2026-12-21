@@ -4,6 +4,11 @@ name: ios-testflight
 # Repositório público: runners padrão do GitHub (inclusive macOS) não consomem franquia.
 on:
   workflow_dispatch:
+    inputs:
+      revogar_certificado:
+        description: "ID de um certificado de distribuição para revogar antes do build (opcional)"
+        required: false
+        default: ""
   push:
     branches: [main]
     paths-ignore: ["docs/**", "**.md"]
@@ -136,14 +141,27 @@ jobs:
             git show origin/assinatura:dist.cer.pem > "$S/dist.cer.pem"
             echo "certificado existente reaproveitado" | tee -a logs/30-signing.log
           else
-            openssl genrsa -out "$S/dist.key" 2048 2>/dev/null
+            if git show origin/assinatura:dist.key.pending.enc > "$S/key.enc" 2>/dev/null; then
+              openssl enc -d -aes-256-cbc -pbkdf2 -pass env:PASS -in "$S/key.enc" -out "$S/dist.key"
+            else
+              openssl genrsa -out "$S/dist.key" 2048 2>/dev/null
+              openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:PASS -in "$S/dist.key" -out "$S/key.enc"
+              # guarda a chave antes de pedir o certificado: se algo falhar depois, a próxima rodada reaproveita
+              (cd "$S" && rm -rf pend && mkdir pend && cp key.enc pend/dist.key.pending.enc && cd pend \
+                && git init -q -b assinatura && git config user.name ci && git config user.email ci@users.noreply.github.com \
+                && git add -A && git commit -qm "chave pendente" \
+                && git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:assinatura)
+            fi
+            if [ -n "${{ github.event.inputs.revogar_certificado }}" ]; then
+              python3 ci/apple_signing.py revoke --id "${{ github.event.inputs.revogar_certificado }}" 2>&1 | tee -a logs/30-signing.log
+            fi
+            set -o pipefail
             python3 ci/apple_signing.py create-cert --key "$S/dist.key" --out-cert "$S/dist.cer.pem" 2>&1 | tee -a logs/30-signing.log
-            openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:PASS -in "$S/dist.key" -out "$S/key.enc"
             (cd "$S" && rm -rf repo && mkdir repo && cp key.enc repo/dist.key.enc && cp dist.cer.pem repo/ && cd repo \
               && git init -q -b assinatura && git config user.name ci && git config user.email ci@users.noreply.github.com \
               && printf 'Certificado Apple Distribution do Cenaria. A chave privada está cifrada; só o CI abre.\n' > README.md \
               && git add -A && git commit -qm "certificado de distribuição" \
-              && git push -q "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:assinatura)
+              && git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:assinatura)
           fi
           python3 ci/apple_signing.py profile --cert "$S/dist.cer.pem" --out "$S/perfil.mobileprovision" 2>&1 | tee -a logs/30-signing.log
           # p12 no formato que o security do macOS aceita

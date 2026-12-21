@@ -90,15 +90,26 @@ def openssl(*args, inp=None):
     return subprocess.run(["openssl", *args], input=inp, capture_output=True, check=True).stdout
 
 
+def write_cert(der, out_cert):
+    pem = openssl("x509", "-inform", "DER", "-outform", "PEM", inp=der)
+    with open(out_cert, "wb") as f:
+        f.write(pem)
+
+
 def create_cert(key_path, out_cert):
+    # Reaproveita um certificado já emitido para esta mesma chave (rodada anterior interrompida).
+    mine = openssl("pkey", "-in", key_path, "-pubout")
+    for c in api("GET", "/certificates?limit=200&filter[certificateType]=DISTRIBUTION")["data"]:
+        der = base64.b64decode(c["attributes"].get("certificateContent") or "")
+        if der and openssl("x509", "-inform", "DER", "-noout", "-pubkey", inp=der) == mine:
+            write_cert(der, out_cert)
+            print("certificado Apple Distribution desta chave reaproveitado:", c["id"])
+            return
     csr = openssl("req", "-new", "-key", key_path, "-subj", "/CN=Cenaria CI/O=Cenaria", "-outform", "PEM")
     body = b"".join(l for l in csr.splitlines() if not l.startswith(b"-----")).decode()
     res = api("POST", "/certificates", {"data": {"type": "certificates",
               "attributes": {"csrContent": body, "certificateType": "DISTRIBUTION"}}})
-    der = base64.b64decode(res["data"]["attributes"]["certificateContent"])
-    pem = openssl("x509", "-inform", "DER", "-outform", "PEM", inp=der)
-    with open(out_cert, "wb") as f:
-        f.write(pem)
+    write_cert(base64.b64decode(res["data"]["attributes"]["certificateContent"]), out_cert)
     print("certificado Apple Distribution criado:", res["data"]["id"])
 
 
@@ -151,12 +162,19 @@ if __name__ == "__main__":
     w = sub.add_parser("write-p8"); w.add_argument("--out", required=True)
     sub.add_parser("key-id")
     sub.add_parser("check")
+    r = sub.add_parser("revoke"); r.add_argument("--id", required=True)
     a = ap.parse_args()
     if a.cmd == "check":
         diagnose()
         apps = api("GET", "/apps?limit=200")["data"]
         ids = [x["attributes"]["bundleId"] for x in apps]
         print("CHAVE OK: a Apple aceitou a chave;", len(apps), "app(s) na conta; app.cenaria presente:", BUNDLE_ID in ids)
+        sys.exit(0)
+    if a.cmd == "revoke":
+        c = api("GET", f"/certificates/{a.id}")["data"]["attributes"]
+        print("revogando", a.id, c.get("name"), c.get("certificateType"), "expira", c.get("expirationDate"))
+        api("DELETE", f"/certificates/{a.id}")
+        print("revogado")
         sys.exit(0)
     if a.cmd == "key-id":
         print(key_id())
