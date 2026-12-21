@@ -76,7 +76,7 @@ jobs:
 
       - name: Cache do plugin de vídeo
         id: plugin-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: app/addons/cenaria_video/bin/ios
           key: plugin-ios-${{ hashFiles('native/ios/**') }}
@@ -87,6 +87,13 @@ jobs:
           set -o pipefail
           pip3 install --break-system-packages scons 2>/dev/null || pip3 install scons
           ./native/ios/build_ios.sh 2>&1 | tee logs/10-plugin.log
+
+      - name: Guardar plugin no cache (mesmo se o resto falhar)
+        if: steps.plugin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: app/addons/cenaria_video/bin/ios
+          key: plugin-ios-${{ hashFiles('native/ios/**') }}
 
       - name: Exportar projeto Xcode pelo Godot
         env:
@@ -112,7 +119,7 @@ jobs:
           umask 077
           pip3 install --break-system-packages -q "pyjwt[crypto]" 2>/dev/null || pip3 install -q "pyjwt[crypto]"
           # A chave privada do certificado fica cifrada (AES-256) na branch 'assinatura'; a senha deriva da chave da API.
-          PASS=$(printf '%s' "$ASC_KEY_P8" | shasum -a 256 | cut -c1-48)
+          export PASS=$(printf '%s' "$ASC_KEY_P8" | shasum -a 256 | cut -c1-48)
           echo "::add-mask::$PASS"
           S="$RUNNER_TEMP/sign" && mkdir -p "$S"
           # Diagnóstico: o altool da Apple autentica com a mesma chave? (separa erro de credencial de erro do nosso JWT)
