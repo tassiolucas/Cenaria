@@ -15,7 +15,22 @@ env:
   GODOT_VERSION: "4.8"
 
 jobs:
+  chave:
+    # Confere a chave da Apple num runner Linux (sem fila de Mac) antes de gastar a máquina macOS.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testar chave do App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          pip3 install -q "pyjwt[crypto]"
+          python3 ci/apple_signing.py check
+
   testflight:
+    needs: chave
     runs-on: macos-latest
     timeout-minutes: 90
     steps:

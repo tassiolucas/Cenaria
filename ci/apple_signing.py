@@ -150,7 +150,14 @@ if __name__ == "__main__":
     p = sub.add_parser("profile"); p.add_argument("--cert", required=True); p.add_argument("--out", required=True)
     w = sub.add_parser("write-p8"); w.add_argument("--out", required=True)
     sub.add_parser("key-id")
+    sub.add_parser("check")
     a = ap.parse_args()
+    if a.cmd == "check":
+        diagnose()
+        apps = api("GET", "/apps?limit=200")["data"]
+        ids = [x["attributes"]["bundleId"] for x in apps]
+        print("CHAVE OK: a Apple aceitou a chave;", len(apps), "app(s) na conta; app.cenaria presente:", BUNDLE_ID in ids)
+        sys.exit(0)
     if a.cmd == "key-id":
         print(key_id())
         sys.exit(0)
