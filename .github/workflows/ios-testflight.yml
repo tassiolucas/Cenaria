@@ -91,6 +91,12 @@ jobs:
           PASS=$(printf '%s' "$ASC_KEY_P8" | shasum -a 256 | cut -c1-48)
           echo "::add-mask::$PASS"
           S="$RUNNER_TEMP/sign" && mkdir -p "$S"
+          # Diagnóstico: o altool da Apple autentica com a mesma chave? (separa erro de credencial de erro do nosso JWT)
+          KID=$(python3 ci/apple_signing.py key-id); echo "::add-mask::$KID"
+          mkdir -p ~/.appstoreconnect/private_keys
+          python3 ci/apple_signing.py write-p8 --out ~/.appstoreconnect/private_keys/AuthKey_${KID}.p8
+          openssl pkey -in ~/.appstoreconnect/private_keys/AuthKey_${KID}.p8 -pubout -outform DER 2>/dev/null | shasum -a 256 | cut -c1-12 | sed 's/^/impressão digital pública da chave: /' | tee -a logs/30-signing.log
+          xcrun altool --list-providers --apiKey "$KID" --apiIssuer "$(echo $ASC_ISSUER_ID | tr -d '[:space:]')" 2>&1 | grep -viE "issuer|provider[ _]?id|team" | tail -5 | sed 's/^/altool: /' | tee -a logs/30-signing.log || true
           if git fetch -q origin assinatura 2>/dev/null && git show origin/assinatura:dist.key.enc > "$S/key.enc" 2>/dev/null; then
             openssl enc -d -aes-256-cbc -pbkdf2 -pass env:PASS -in "$S/key.enc" -out "$S/dist.key"
             git show origin/assinatura:dist.cer.pem > "$S/dist.cer.pem"
