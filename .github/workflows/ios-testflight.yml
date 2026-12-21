@@ -49,17 +49,18 @@ jobs:
           path: |
             ~/godot
             ~/Library/Application Support/Godot/export_templates
-          key: godot-${{ env.GODOT_VERSION }}-macos-${{ runner.arch }}-v2
+          key: godot-${{ env.GODOT_VERSION }}-macos-${{ runner.arch }}-v3
 
       - name: Instalar Godot
         run: |
           set -o pipefail
           if [ ! -x ~/godot/Godot.app/Contents/MacOS/Godot ]; then
             mkdir -p ~/godot && cd ~/godot
+            export ARCH=$(uname -m)
             # o nome do pacote macOS muda entre versões: descobre pela API de releases
             URL=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" https://api.github.com/repos/godotengine/godot/releases/tags/${GODOT_VERSION}-stable \
-              | python3 -c "import json,sys;a=[x['browser_download_url'] for x in json.load(sys.stdin).get('assets',[]) if ('macos' in x['name'].lower() or 'osx' in x['name'].lower()) and x['name'].endswith('.zip') and 'mono' not in x['name'].lower() and 'template' not in x['name'].lower()];a.sort(key=lambda n:(0 if 'universal' in n.lower() else 1));print(a[0] if a else '')")
-            [ -n "$URL" ] || URL="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
+              | python3 -c "import json,sys;a=[x['browser_download_url'] for x in json.load(sys.stdin).get('assets',[]) if ('macos' in x['name'].lower() or 'osx' in x['name'].lower()) and x['name'].endswith('.zip') and 'mono' not in x['name'].lower() and 'template' not in x['name'].lower()];import os;arch=os.environ['ARCH'];a=[n for n in a if arch in n or 'universal' in n.lower()];print(a[0] if a else '')")
+            [ -n "$URL" ] || URL="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_macos.${ARCH}.zip"
             echo "Godot macOS: $URL" | tee -a $GITHUB_WORKSPACE/logs/05-godot.log
             curl -sL -o godot.zip "$URL" && unzip -q godot.zip && rm godot.zip
             ls | tee -a $GITHUB_WORKSPACE/logs/05-godot.log
