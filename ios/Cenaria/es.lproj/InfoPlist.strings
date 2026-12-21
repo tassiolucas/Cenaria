@@ -1,0 +1,3 @@
+/* Localized versions of Info.plist keys */
+
+NSPhotoLibraryUsageDescription = "Cenaria guarda los vídeos grabados en tu galería.";

@@ -10,7 +10,7 @@ fi
 OUT=../../app/addons/cenaria_video/bin/ios
 mkdir -p "$OUT"
 for target in template_debug template_release; do
-  scons platform=ios arch=arm64 ios_min_version=15.0 target=$target -j"$(sysctl -n hw.ncpu)"
+  ${SCONS:-scons} platform=ios arch=arm64 ios_min_version=15.0 target=$target -j"$(sysctl -n hw.ncpu)"
   rm -rf "$OUT/libcenaria_video.ios.$target.xcframework" "$OUT/libgodot-cpp.ios.$target.xcframework"
   xcodebuild -create-xcframework -library "bin/libcenaria_video.ios.$target.a" -output "$OUT/libcenaria_video.ios.$target.xcframework"
   CPP_LIB=$(ls godot-cpp/bin/libgodot-cpp.ios.$target.arm64*.a | head -1)

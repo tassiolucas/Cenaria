@@ -19,3 +19,7 @@ native/ios/.sconsign*
 native/ios/src/*.o
 native/ios/src/*.os
 logs/
+# gerado no Xcode Cloud pelo ci_post_clone.sh
+ios/*.xcframework
+ios/Cenaria.pck
+ios/Cenaria/dylibs/

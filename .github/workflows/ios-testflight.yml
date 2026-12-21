@@ -1,11 +1,9 @@
 name: ios-testflight
 # Compila o app para iPad e envia para o TestFlight.
 # Segredos: APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (chave Admin do App Store Connect).
+# Plano B: o caminho principal é o Xcode Cloud (ios/ci_scripts). Só roda manualmente, para poupar a franquia do GitHub.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths-ignore: ["docs/**", "**.md"]
 
 permissions:
   contents: write

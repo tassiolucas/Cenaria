@@ -1,0 +1,6 @@
+/* Localized versions of Info.plist keys */
+
+CFBundleDisplayName = "Cenaria";
+NSCameraUsageDescription = "";
+NSMicrophoneUsageDescription = "";
+NSPhotoLibraryUsageDescription = "O Cenaria salva os vídeos gravados na sua galeria.";
