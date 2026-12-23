@@ -1,0 +1,319 @@
+class_name SceneWorld
+extends Node3D
+## Monta os nós 3D a partir dos elementos do take e posiciona tudo num instante t.
+## Elementos: objetos (primitivas ou .glb), personagens, câmeras e luzes.
+
+const SENSOR_WIDTH_MM := 24.89  # Super 35
+
+var nodes := {}          # id do elemento -> Node3D raiz
+var cams := {}           # id -> Camera3D
+var gizmos: Array[Node3D] = []
+var selection_box: MeshInstance3D
+var _lines_mat: StandardMaterial3D
+var _glb_cache := {}
+
+
+func _ready() -> void:
+	_build_stage()
+	_lines_mat = StandardMaterial3D.new()
+	_lines_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_lines_mat.albedo_color = Color("#ffd166")
+	_lines_mat.no_depth_test = true
+	selection_box = MeshInstance3D.new()
+	selection_box.mesh = ImmediateMesh.new()
+	selection_box.material_override = _lines_mat
+	add_child(selection_box)
+
+
+func _build_stage() -> void:
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color("#1e2127")
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color("#8a93a3")
+	env.environment.ambient_light_energy = 0.55
+	add_child(env)
+	var floor_mesh := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(40, 40)
+	floor_mesh.mesh = plane
+	floor_mesh.material_override = mat(Color("#2f333a"))
+	add_child(floor_mesh)
+	# grade de 1 m para dar noção de escala
+	var grid := MeshInstance3D.new()
+	var im := ImmediateMesh.new()
+	im.surface_begin(Mesh.PRIMITIVE_LINES)
+	for i in range(-20, 21):
+		im.surface_add_vertex(Vector3(i, 0.002, -20))
+		im.surface_add_vertex(Vector3(i, 0.002, 20))
+		im.surface_add_vertex(Vector3(-20, 0.002, i))
+		im.surface_add_vertex(Vector3(20, 0.002, i))
+	im.surface_end()
+	grid.mesh = im
+	var gm := StandardMaterial3D.new()
+	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gm.albedo_color = Color(1, 1, 1, 0.07)
+	gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	grid.material_override = gm
+	grid.name = "Grade"
+	add_child(grid)
+	gizmos.append(grid)
+
+
+static func mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 0.85
+	return m
+
+
+static func fov_for_lens(mm: float) -> float:
+	return rad_to_deg(2.0 * atan(SENSOR_WIDTH_MM / (2.0 * max(mm, 1.0))))
+
+
+## Reconstrói tudo a partir do take.
+func build(take: Dictionary) -> void:
+	for n in nodes.values():
+		n.queue_free()
+	nodes.clear()
+	cams.clear()
+	gizmos = gizmos.filter(func(g): return g.name == "Grade")
+	for el in take.get("elements", []):
+		_create(el)
+
+
+func _create(el: Dictionary) -> void:
+	var root := Node3D.new()
+	root.name = el.get("title", "Objeto")
+	add_child(root)
+	nodes[el.id] = root
+	var color := Color(el.get("color", "#9aa5b1"))
+	match el.kind:
+		"camera":
+			var cam := Camera3D.new()
+			cam.keep_aspect = Camera3D.KEEP_WIDTH
+			cam.near = 0.05
+			root.add_child(cam)
+			cams[el.id] = cam
+			var body := _mesh(_box(Vector3(0.22, 0.16, 0.3)), Color("#4d9de0"))
+			body.position.z = 0.15
+			root.add_child(body)
+			var lens := _mesh(_cone(), Color("#4d9de0"))
+			lens.rotation_degrees.x = 90
+			lens.position.z = -0.08
+			root.add_child(lens)
+			gizmos.append(body)
+			gizmos.append(lens)
+		"light":
+			var light: Light3D
+			match el.get("props", {}).get("type", "spot"):
+				"sun":
+					light = DirectionalLight3D.new()
+				"point":
+					light = OmniLight3D.new()
+				_:
+					light = SpotLight3D.new()
+			light.shadow_enabled = true
+			light.name = "Light"
+			root.add_child(light)
+			var bulb := _mesh(_sphere(0.09), color)
+			var bm: StandardMaterial3D = bulb.material_override
+			bm.emission_enabled = true
+			bm.emission = color
+			root.add_child(bulb)
+			var dir := _mesh(_box(Vector3(0.02, 0.02, 0.35)), color)
+			dir.position.z = -0.2
+			root.add_child(dir)
+			gizmos.append(bulb)
+			gizmos.append(dir)
+		"character":
+			var body := _mesh(_capsule(0.22, 1.44), color)
+			body.position.y = 0.72
+			root.add_child(body)
+			var head := _mesh(_sphere(0.14), Color("#f2cc8f"))
+			head.position.y = 1.6
+			root.add_child(head)
+			var nose := _mesh(_box(Vector3(0.05, 0.05, 0.08)), Color("#f2cc8f"))
+			nose.position = Vector3(0, 1.6, -0.15)
+			root.add_child(nose)
+		_:
+			match el.get("shape", "box"):
+				"glb":
+					var inst := _load_glb(el.get("props", {}).get("path", ""), el.get("props", {}).get("node", ""))
+					if inst:
+						root.add_child(inst)
+					else:
+						root.add_child(_mesh(_box(Vector3.ONE * 0.5), Color("#d64545")))
+				"sphere":
+					var s := _mesh(_sphere(0.5), color)
+					s.position.y = 0.5
+					root.add_child(s)
+				"cylinder":
+					var cy := CylinderMesh.new()
+					cy.top_radius = 0.4
+					cy.bottom_radius = 0.4
+					cy.height = 1.0
+					var c := _mesh(cy, color)
+					c.position.y = 0.5
+					root.add_child(c)
+				"plane":
+					var w := _mesh(_box(Vector3(2, 2, 0.05)), color)
+					w.position.y = 1.0
+					root.add_child(w)
+				_:
+					var b := _mesh(_box(Vector3.ONE), color)
+					b.position.y = 0.5
+					root.add_child(b)
+	apply_values(el, Anim.sample(el, [], 0.0))
+
+
+## Carrega o .glb (com cache) e devolve uma cópia do objeto pedido, sem a transformação original
+## (posição, rotação e escala ficam no elemento).
+func _load_glb(path: String, node_name: String) -> Node3D:
+	if path == "" or not FileAccess.file_exists(path):
+		return null
+	if not _glb_cache.has(path):
+		var r := GltfLoader.load_file(ProjectSettings.globalize_path(path))
+		if r.error != "":
+			return null
+		_glb_cache[path] = r.root
+	var root: Node3D = _glb_cache[path]
+	var src: Node = root.get_node_or_null(NodePath(node_name)) if node_name != "" else root
+	if not src is Node3D:
+		return null
+	var copy: Node3D = src.duplicate()
+	copy.transform = Transform3D.IDENTITY
+	return copy
+
+
+func _mesh(m: Mesh, c: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.material_override = mat(c)
+	return mi
+
+
+func _box(s: Vector3) -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = s
+	return b
+
+
+func _sphere(r: float) -> SphereMesh:
+	var s := SphereMesh.new()
+	s.radius = r
+	s.height = r * 2.0
+	return s
+
+
+func _capsule(r: float, h: float) -> CapsuleMesh:
+	var c := CapsuleMesh.new()
+	c.radius = r
+	c.height = h
+	return c
+
+
+func _cone() -> CylinderMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = 0.0
+	c.bottom_radius = 0.1
+	c.height = 0.16
+	return c
+
+
+## Aplica valores (de keyframe ou base) e propriedades do elemento ao nó.
+func apply_values(el: Dictionary, v: Dictionary) -> void:
+	var n: Node3D = nodes.get(el.id)
+	if n == null:
+		return
+	n.position = v.pos
+	n.rotation_degrees = v.rot
+	n.scale = v.scale if el.kind != "camera" and el.kind != "light" else Vector3.ONE
+	var props: Dictionary = el.get("props", {})
+	if el.kind == "camera":
+		cams[el.id].fov = fov_for_lens(v.lens)
+	elif el.kind == "light":
+		var l: Light3D = n.get_node("Light")
+		l.light_color = Color(el.get("color", "#ffffff"))
+		l.light_energy = float(props.get("energy", 2.0))
+		if l is OmniLight3D:
+			l.omni_range = float(props.get("range", 8.0))
+		elif l is SpotLight3D:
+			l.spot_range = float(props.get("range", 10.0))
+			l.spot_angle = float(props.get("angle", 35.0))
+
+
+## Posiciona todos os elementos no tempo t, pelos keyframes do take.
+func apply_time(take: Dictionary, t: float) -> void:
+	var tracks := {}
+	for trk in take.get("tracks", []):
+		tracks[trk.elementId] = trk.keys
+	for el in take.get("elements", []):
+		apply_values(el, Anim.sample(el, tracks.get(el.id, []), t))
+
+
+func set_gizmos_visible(v: bool) -> void:
+	for g in gizmos:
+		if is_instance_valid(g):
+			g.visible = v
+	selection_box.visible = v
+
+
+## Caixa amarela em volta do elemento selecionado.
+func show_selection(element_id: String) -> void:
+	var im: ImmediateMesh = selection_box.mesh
+	im.clear_surfaces()
+	var n: Node3D = nodes.get(element_id)
+	if n == null:
+		return
+	var box := world_aabb(n)
+	var p := box.position
+	var s := box.size
+	var c := []
+	for i in 8:
+		c.append(p + Vector3(s.x * (i & 1), s.y * ((i >> 1) & 1), s.z * ((i >> 2) & 1)))
+	im.surface_begin(Mesh.PRIMITIVE_LINES)
+	for e in [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]:
+		im.surface_add_vertex(c[e[0]])
+		im.surface_add_vertex(c[e[1]])
+	im.surface_end()
+
+
+static func world_aabb(n: Node3D) -> AABB:
+	var box := AABB()
+	var first := true
+	var stack: Array = [n]
+	while not stack.is_empty():
+		var cur = stack.pop_back()
+		if cur is VisualInstance3D and not cur is Light3D:
+			var b: AABB = cur.global_transform * cur.get_aabb()
+			box = b if first else box.merge(b)
+			first = false
+		stack.append_array(cur.get_children())
+	if first:
+		box = AABB(n.global_position - Vector3.ONE * 0.15, Vector3.ONE * 0.3)
+	return box.grow(0.02)
+
+
+## Elemento atingido por um raio (o mais próximo), ou "".
+func pick(origin: Vector3, dir: Vector3, include_gizmos: bool) -> String:
+	var best := ""
+	var best_d := INF
+	for id in nodes:
+		var n: Node3D = nodes[id]
+		if not include_gizmos and cams.has(id):
+			continue
+		var hit = world_aabb(n).intersects_ray(origin, dir)
+		if hit != null:
+			var d: float = origin.distance_to(hit)
+			if d < best_d:
+				best_d = d
+				best = id
+	return best
+
+
+func _exit_tree() -> void:
+	for r in _glb_cache.values():
+		r.free()
+	_glb_cache.clear()

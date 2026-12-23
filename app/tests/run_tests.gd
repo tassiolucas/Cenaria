@@ -63,6 +63,32 @@ func _initialize() -> void:
 		loaded.root.free()
 	scene.free()
 
+	# keyframes
+	var el2 := {"pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1], "props": {"lens": 35.0}}
+	var keys: Array = []
+	Anim.set_key(keys, {"t": 2.0, "pos": [2, 0, 0], "rot": [0, 90, 0], "lens": 50.0})
+	Anim.set_key(keys, {"t": 0.0, "pos": [0, 0, 0], "rot": [0, 0, 0], "lens": 24.0})
+	check(keys[0].t == 0.0 and keys.size() == 2, "chaves ficam em ordem de tempo")
+	Anim.set_key(keys, {"t": 2.005, "pos": [4, 0, 0], "rot": [0, 90, 0], "lens": 50.0})
+	check(keys.size() == 2 and keys[1].pos[0] == 4, "chave no mesmo tempo é substituída")
+	var mid := Anim.sample(el2, keys, 1.0)
+	check(abs(mid.pos.x - 2.0) < 0.01, "posição no meio do caminho")
+	check(abs(mid.rot.y - 45.0) < 0.5, "rotação interpolada (45°)")
+	check(abs(mid.lens - 37.0) < 0.1, "lente interpolada")
+	check(Anim.sample(el2, keys, 9.0).pos.x == 4.0, "depois da última chave fica parado")
+	check(Anim.sample(el2, [], 1.0).lens == 35.0, "sem chaves usa os valores do elemento")
+	check(Anim.remove_key(keys, 0.0) and keys.size() == 1, "apaga chave pelo tempo")
+
+	# câmera de órbita: ida e volta da transformação
+	var oc := OrbitCam.new()
+	var xf := oc.xform()
+	var oc2 := OrbitCam.new()
+	oc2.from_xform(xf, oc.distance)
+	check(oc2.xform().origin.distance_to(xf.origin) < 0.001 and oc2.pivot.distance_to(oc.pivot) < 0.001, "órbita reconstrói a vista")
+	var before := oc.xform().origin
+	oc.look(40, 10)
+	check(oc.xform().origin.distance_to(before) < 0.001, "olhar em volta não move a câmera")
+
 	# caminho de câmera
 	var rig := CameraRig.new()
 	root.add_child(rig)

@@ -112,6 +112,59 @@ func add_element(element: Dictionary) -> Dictionary:
 	return element
 
 
+func find_element(element_id: String) -> Dictionary:
+	for e in current_take().get("elements", []):
+		if e.id == element_id:
+			return e
+	return {}
+
+
+func remove_element(element_id: String) -> void:
+	var take := current_take()
+	take.elements = take.elements.filter(func(e): return e.id != element_id)
+	take.tracks = take.tracks.filter(func(trk): return trk.elementId != element_id)
+	if take.activeCameraId == element_id:
+		take.activeCameraId = ""
+	project_changed.emit()
+
+
+## Chaves de animação de um elemento no take atual (lista vazia se não tem).
+func keys_for(element_id: String, create := false) -> Array:
+	var take := current_take()
+	for trk in take.tracks:
+		if trk.elementId == element_id:
+			return trk.keys
+	if create:
+		var track := {"elementId": element_id, "keys": []}
+		take.tracks.append(track)
+		return track.keys
+	return []
+
+
+func cameras() -> Array:
+	return current_take().get("elements", []).filter(func(e): return e.kind == "camera")
+
+
+## Câmera que grava: a escolhida no take, ou a primeira.
+func active_camera() -> Dictionary:
+	var cams := cameras()
+	for c in cams:
+		if c.id == current_take().get("activeCameraId", ""):
+			return c
+	return cams[0] if not cams.is_empty() else {}
+
+
+func select_take(take_id: String) -> void:
+	for s in data.scenes:
+		for t in s.takes:
+			if t.id == take_id:
+				current_scene_id = s.id
+				current_take_id = take_id
+				take_changed.emit(take_id)
+				project_changed.emit()
+				return
+
+
 func to_json() -> String:
 	return JSON.stringify(data, "  ")
 

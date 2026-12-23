@@ -1,14 +1,73 @@
 keys,pt,en,es
 APP_NAME,Cenaria,Cenaria,Cenaria
-MENU_IMPORT,Importar modelo,Import model,Importar modelo
+MENU_IMPORT,Importar modelo (.glb),Import model (.glb),Importar modelo (.glb)
 MENU_ADD_LIGHT,Adicionar luz,Add light,Añadir luz
 MENU_ADD_CAMERA,Adicionar câmera,Add camera,Añadir cámara
 MODE_MOVE,Mover,Move,Mover
 MODE_ROTATE,Girar,Rotate,Girar
-MODE_SCALE,Escala,Scale,Escala
+MODE_SCALE,Tamanho,Size,Tamaño
 TAKE_DUPLICATE,Duplicar take,Duplicate take,Duplicar toma
 RECORD,Gravar,Record,Grabar
 RECORDING,Gravando…,Recording…,Grabando…
 RECORD_DONE,Vídeo salvo,Video saved,Vídeo guardado
 SAVED_TO_GALLERY,salvo na galeria,saved to gallery,guardado en la galería
 PHOTO_ADD_USAGE,O Cenaria salva os vídeos gravados na sua galeria.,Cenaria saves your recorded videos to your photo library.,Cenaria guarda los vídeos grabados en tu galería.
+ADD,Adicionar,Add,Añadir
+ADD_BOX,Cubo,Box,Cubo
+ADD_SPHERE,Esfera,Sphere,Esfera
+ADD_CYLINDER,Cilindro,Cylinder,Cilindro
+ADD_WALL,Parede,Wall,Pared
+ADD_CHARACTER,Personagem,Character,Personaje
+ADD_CAMERA_HERE,Câmera na vista atual,Camera at current view,Cámara en la vista actual
+ADD_SPOT,Luz spot,Spot light,Luz focal
+ADD_POINT,Luz pontual,Point light,Luz puntual
+ADD_SUN,Sol,Sun,Sol
+ANGLE,Abertura (°),Cone angle (°),Apertura (°)
+ANIMATED_NOTE,Animado: mudar aqui cria um keyframe no tempo atual.,Animated: changes here create a keyframe at the current time.,Animado: los cambios aquí crean un keyframe en el tiempo actual.
+CAMERA,Câmera,Camera,Cámara
+CAMERA_HERE,Câmera aqui,Camera here,Cámara aquí
+CAMERA_PLACED,%s posicionada na vista atual,%s placed at the current view,%s colocada en la vista actual
+CAMERA_RECORDS,Câmera que grava,Recording camera,Cámara que graba
+CHARACTER,Personagem,Character,Personaje
+COLOR,Cor,Color,Color
+DEMO_FILL_LIGHT,Luz de preenchimento,Fill light,Luz de relleno
+DEMO_KEY_LIGHT,Luz principal,Key light,Luz principal
+DEMO_PROJECT,Demonstração,Demo,Demostración
+DEMO_TABLE,Mesa,Table,Mesa
+DEMO_WALL,Parede,Wall,Pared
+DUPLICATE,Duplicar,Duplicate,Duplicar
+DURATION,Duração,Duration,Duración
+HINT_CAMERA,Vista da câmera · 1 dedo olha em volta · 2 dedos movem · pinça anda pra frente/trás,Camera view · 1 finger looks around · 2 fingers move · pinch dollies,Vista de cámara · 1 dedo mira · 2 dedos mueven · pellizco avanza/retrocede
+HINT_FREE,1 dedo gira · 2 dedos arrastam e aproximam · toque seleciona,1 finger orbits · 2 fingers pan and zoom · tap selects,1 dedo gira · 2 dedos desplazan y acercan · toque selecciona
+HINT_MODE_MOVE,arraste o selecionado no chão,drag the selection on the floor,arrastra la selección en el suelo
+HINT_MODE_HEIGHT,arraste o selecionado pra cima/baixo,drag the selection up/down,arrastra la selección arriba/abajo
+HINT_MODE_ROTATE,arraste pros lados para girar,drag sideways to rotate,arrastra a los lados para girar
+HINT_MODE_SCALE,arraste pra cima/baixo para mudar o tamanho,drag up/down to resize,arrastra arriba/abajo para cambiar el tamaño
+MODE_HEIGHT,Altura,Height,Altura
+IMPORTED,%d objeto(s) importado(s) de %s,%d object(s) imported from %s,%d objeto(s) importado(s) de %s
+IMPORT_FAILED,Não consegui ler o arquivo,Could not read the file,No pude leer el archivo
+INSPECTOR_EMPTY,"Toque num objeto, câmera ou luz para editar. Use ＋ Adicionar para montar a cena.","Tap an object, camera or light to edit it. Use ＋ Add to build the scene.","Toca un objeto, cámara o luz para editarlo. Usa ＋ Añadir para armar la escena."
+INTENSITY,Intensidade,Intensity,Intensidad
+KEYS_HINT,posicione e toque em ◆ Keyframe,position it and tap ◆ Keyframe,colócalo y toca ◆ Keyframe
+KEYS_NONE,Selecione algo para animar,Select something to animate,Selecciona algo para animar
+KEYS_OF,%s: %d keyframe(s),%s: %d keyframe(s),%s: %d keyframe(s)
+KEY_ADD,Keyframe,Keyframe,Keyframe
+KEY_REMOVE,Apagar,Delete,Borrar
+LENS,Lente,Lens,Lente
+LIGHT_TYPE,Tipo de luz,Light type,Tipo de luz
+LOOK_THROUGH,Olhar por esta câmera,Look through this camera,Mirar por esta cámara
+MENU_DEMO,Abrir demonstração,Open demo,Abrir demostración
+MENU_NEW_PROJECT,Novo projeto,New project,Nuevo proyecto
+MENU_SAVE,Salvar agora,Save now,Guardar ahora
+NO_CAMERA,Adicione uma câmera primeiro,Add a camera first,Añade una cámara primero
+POSITION,Posição (m),Position (m),Posición (m)
+RANGE,Alcance (m),Range (m),Alcance (m)
+ROTATION,Rotação (°),Rotation (°),Rotación (°)
+SAVED,Projeto salvo,Project saved,Proyecto guardado
+SAVE_FAILED,Não consegui salvar,Could not save,No pude guardar
+SCENE,Cena,Scene,Escena
+SIZE,Tamanho,Size,Tamaño
+UNTITLED,Projeto sem título,Untitled project,Proyecto sin título
+VIEW_CAMERA,Vista da câmera,Camera view,Vista de cámara
+DELETE,Excluir,Delete,Eliminar
+PRESETS,Lentes,Lenses,Lentes
