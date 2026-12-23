@@ -38,11 +38,11 @@ DEMO_WALL,Parede,Wall,Pared
 DUPLICATE,Duplicar,Duplicate,Duplicar
 DURATION,Duração,Duration,Duración
 HINT_CAMERA,Vista da câmera · 1 dedo olha em volta · 2 dedos movem · pinça anda pra frente/trás,Camera view · 1 finger looks around · 2 fingers move · pinch dollies,Vista de cámara · 1 dedo mira · 2 dedos mueven · pellizco avanza/retrocede
-HINT_FREE,1 dedo gira · 2 dedos arrastam e aproximam · toque seleciona,1 finger orbits · 2 fingers pan and zoom · tap selects,1 dedo gira · 2 dedos desplazan y acercan · toque selecciona
-HINT_MODE_MOVE,arraste o selecionado no chão,drag the selection on the floor,arrastra la selección en el suelo
+HINT_FREE,1 dedo gira · 2 dedos arrastam e aproximam · toque seleciona,1 finger orbits · 2 fingers pan/zoom · tap selects,1 dedo gira · 2 dedos desplazan/acercan · toque selecciona
+HINT_MODE_MOVE,arraste as setas X/Y/Z,drag the X/Y/Z arrows,arrastra las flechas X/Y/Z
 HINT_MODE_HEIGHT,arraste o selecionado pra cima/baixo,drag the selection up/down,arrastra la selección arriba/abajo
-HINT_MODE_ROTATE,arraste pros lados para girar,drag sideways to rotate,arrastra a los lados para girar
-HINT_MODE_SCALE,arraste pra cima/baixo para mudar o tamanho,drag up/down to resize,arrastra arriba/abajo para cambiar el tamaño
+HINT_MODE_ROTATE,arraste um anel para girar,drag a ring to rotate,arrastra un anillo para girar
+HINT_MODE_SCALE,arraste o objeto pra cima/baixo,drag the object up/down,arrastra el objeto arriba/abajo
 MODE_HEIGHT,Altura,Height,Altura
 IMPORTED,%d objeto(s) importado(s) de %s,%d object(s) imported from %s,%d objeto(s) importado(s) de %s
 IMPORT_FAILED,Não consegui ler o arquivo,Could not read the file,No pude leer el archivo
@@ -71,3 +71,16 @@ UNTITLED,Projeto sem título,Untitled project,Proyecto sin título
 VIEW_CAMERA,Vista da câmera,Camera view,Vista de cámara
 DELETE,Excluir,Delete,Eliminar
 PRESETS,Lentes,Lenses,Lentes
+AUTO_KEY,Auto keyframe,Auto keyframe,Auto keyframe
+AUTO_KEY_CREATED,◆ %s agora é animado: keyframe criado em %.1fs,◆ %s is now animated: keyframe created at %.1fs,◆ %s ahora está animado: keyframe creado en %.1fs
+TRACK_EMPTY,sem keyframes: leve o tempo para frente e mova,"no keyframes: move the time forward, then move it",sin keyframes: avanza el tiempo y muévelo
+TRACKS_HINT,"Para animar: selecione algo, arraste o tempo aqui e mova o objeto. Cada ◆ é um ponto por onde ele passa.","To animate: select something, drag the time here and move the object. Each ◆ is a point it passes through.","Para animar: selecciona algo, arrastra el tiempo aquí y mueve el objeto. Cada ◆ es un punto por donde pasa."
+SEQUENCE,Sequência,Sequence,Secuencia
+SEQ_ADD,Take na sequência,Take to sequence,Toma a la secuencia
+SEQ_SPLIT,Cortar aqui,Split here,Cortar aquí
+SEQ_REMOVE,Remover trecho,Remove clip,Quitar clip
+SEQ_PLAY,Tocar sequência,Play sequence,Reproducir secuencia
+SEQ_EXPORT,Exportar filme,Export movie,Exportar película
+SEQ_EMPTY,Sequência vazia: toque em ＋ Take na sequência para montar o filme,Empty sequence: tap ＋ Take to sequence to build the movie,Secuencia vacía: toca ＋ Toma a la secuencia para armar la película
+SEQ_SELECT_FIRST,Toque num trecho da sequência primeiro,Tap a clip in the sequence first,Toca primero un clip de la secuencia
+SEQ_SPLIT_HINT,Leve o tempo para dentro do trecho selecionado para cortar,Move the time inside the selected clip to split it,Lleva el tiempo dentro del clip seleccionado para cortar
