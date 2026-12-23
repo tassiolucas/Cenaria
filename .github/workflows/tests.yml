@@ -22,7 +22,7 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb ffmpeg > /dev/null
           xvfb-run -a -s "-screen 0 1400x1100x24" godot --path app --rendering-driver opengl3 --rendering-method gl_compatibility -- --record-test
           D=$(ls -d ~/.local/share/godot/app_userdata/Cenaria/take_*_frames | head -1)
-          test "$(ls $D | wc -l)" -eq 60
+          test "$(ls $D | wc -l)" -eq 120
           ffmpeg -y -loglevel error -framerate 30 -i $D/%05d.png -c:v libx264 -pix_fmt yuv420p take.mp4
       - uses: actions/upload-artifact@v4
         with:
