@@ -47,6 +47,7 @@ var tracks_view: Control
 var seq_view: Control
 var overlay: Control
 var auto_key := true
+var ai_panel: AiPanel
 var active_axis := -1
 var tl_dragging := false
 var tl_key := {}
@@ -108,6 +109,13 @@ func _make_theme() -> Theme:
 	panel.bg_color = Color("#16181d")
 	panel.set_content_margin_all(10)
 	t.set_stylebox("panel", "PanelContainer", panel)
+	var pop := StyleBoxFlat.new()
+	pop.bg_color = Color("#1d2027")
+	pop.set_corner_radius_all(12)
+	pop.set_content_margin_all(16)
+	pop.border_color = Color(1, 1, 1, 0.12)
+	pop.set_border_width_all(1)
+	t.set_stylebox("panel", "PopupPanel", pop)
 	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = {"normal": Color("#2a2e36"), "hover": Color("#343a44"), "pressed": ACCENT,
@@ -243,7 +251,7 @@ func _build_outliner() -> Control:
 	pm.add_theme_font_size_override("font_size", 19)
 	var items := [["ADD_BOX", "box"], ["ADD_SPHERE", "sphere"], ["ADD_CYLINDER", "cylinder"], ["ADD_WALL", "plane"],
 		["ADD_CHARACTER", "character"], ["-", ""], ["MENU_ADD_CAMERA", "camera"], ["ADD_CAMERA_HERE", "camera_here"],
-		["-", ""], ["ADD_SPOT", "spot"], ["ADD_POINT", "point"], ["ADD_SUN", "sun"], ["-", ""], ["MENU_IMPORT", "import"]]
+		["-", ""], ["ADD_SPOT", "spot"], ["ADD_POINT", "point"], ["ADD_SUN", "sun"], ["-", ""], ["ADD_AI", "ai"], ["MENU_IMPORT", "import"]]
 	for i in items.size():
 		if items[i][0] == "-":
 			pm.add_separator()
@@ -558,6 +566,9 @@ func _add(what: String) -> void:
 		"import":
 			_open_import()
 			return
+		"ai":
+			_open_ai()
+			return
 	el.merge({"rot": [0, 0, 0], "scale": [1, 1, 1], "pos": [0, 0, 0]})
 	Project.add_element(el)
 	if el.kind == "camera" and Project.cameras().size() == 1:
@@ -612,6 +623,16 @@ func _open_import() -> void:
 	fd.canceled.connect(fd.queue_free)
 	add_child(fd)
 	fd.popup_centered()
+
+
+func _open_ai() -> void:
+	if ai_panel == null:
+		ai_panel = AiPanel.new()
+		ai_panel.theme = theme
+		add_child(ai_panel)
+		ai_panel.model_ready.connect(func(path): ai_panel.hide(); _import_file(path))
+	# no alto da tela, para o teclado do iPad não cobrir os campos
+	ai_panel.popup(Rect2i(int(size.x * 0.5) - 330, 24, 660, 0))
 
 
 func _import_file(path: String) -> void:
@@ -1669,6 +1690,21 @@ func _take_shot(path: String, extra: Array) -> void:
 		_seq_add()
 		_select(ana.id)
 		_set_time(2.0)
+	var ai := extra.find("ai")
+	if ai >= 0:
+		_open_ai()
+		ai_panel.url_edit.text = extra[ai + 1]
+		ai_panel.key_edit.text = "teste"
+		ai_panel.provider_select.select(2)
+		ai_panel.prompt_edit.text = "cadeira de madeira"
+		if "panel" in extra:
+			await get_tree().create_timer(0.5).timeout
+		else:
+			ai_panel.generate()
+			await ai_panel.model_ready
+			print("AI importou: ", Project.current_take().elements[-1].title, " status=", status_label.text)
+			for i in 10:
+				await get_tree().process_frame
 	if "export" in extra:
 		_seq_export()
 		await recorder.finished

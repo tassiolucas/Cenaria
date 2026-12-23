@@ -1,0 +1,15 @@
+# Serviço de IA do Cenaria no SpaceCloud (Unraid). Publique por HTTPS no seu proxy reverso.
+#   CENARIA_KEY=<uma senha longa só sua> docker compose up -d --build
+services:
+  cenaria-ia:
+    build: .
+    restart: unless-stopped
+    ports: ["8787:8787"]
+    environment:
+      CENARIA_KEY: ${CENARIA_KEY:?defina CENARIA_KEY}
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 4g
+    cpus: 4
