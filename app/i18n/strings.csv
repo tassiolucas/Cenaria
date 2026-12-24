@@ -169,3 +169,143 @@ PROJECT_AUTO,cópia automática,automatic copy,copia automática
 HELP_FILES,"Arquivos: o projeto em uso é salvo sozinho. O menu tem Salvar cópia do projeto (um arquivo .cenaria na pasta Projetos, visível no app Arquivos) e Abrir projeto. A cada abertura o app guarda uma cópia automática do projeto.","Files: the project in use saves itself. The menu has Save a copy of the project (a .cenaria file in the Projetos folder, visible in the Files app) and Open project. Each time it opens, the app keeps an automatic copy of the project.","Archivos: el proyecto en uso se guarda solo. El menú tiene Guardar copia del proyecto (un archivo .cenaria en la carpeta Projetos, visible en la app Archivos) y Abrir proyecto. Cada vez que se abre, la app guarda una copia automática del proyecto."
 NAV_PAN,Mover a vista com um dedo,Move the view with one finger,Mover la vista con un dedo
 AI_CARET,Mover o cursor,Move the cursor,Mover el cursor
+NOTE_BUTTON,Comentar,Comment,Comentar
+NOTES_TITLE,Anotações para a IA,Notes for the AI,Notas para la IA
+NOTES_NONE,Sem anotações ainda. Elas dizem à IA o que este elemento é e o que acontece em cada keyframe.,No notes yet. They tell the AI what this element is and what happens at each keyframe.,Sin notas todavía. Le dicen a la IA qué es este elemento y qué pasa en cada keyframe.
+NOTE_KEY_TITLE,Comentário do keyframe em %s,Keyframe comment at %s,Comentario del keyframe en %s
+NOTE_KEY_HINT,"O que acontece neste instante. Ex.: salta arqueando o corpo, com a cauda batendo.","What happens at this moment. E.g.: jumps arching its body, tail flicking.","Qué pasa en este instante. Ej.: salta arqueando el cuerpo, moviendo la cola."
+NOTE_NO_KEY,%s não tem keyframe em %s.,%s has no keyframe at %s.,%s no tiene keyframe en %s.
+NOTE_MAKE_KEY,Criar keyframe aqui e comentar,Create a keyframe here and comment,Crear keyframe aquí y comentar
+NOTE_DESC_TITLE,O que é (vale para o filme inteiro),What it is (applies to the whole movie),Qué es (vale para toda la película)
+NOTE_DESC_HINT,"Como a IA deve desenhar. Ex.: barquinho de madeira para uma pessoa, remos deitados dentro.","How the AI should draw it. E.g.: small wooden boat for one person, oars lying inside.","Cómo debe dibujarlo la IA. Ej.: barquito de madera para una persona, remos acostados dentro."
+NOTE_NEVER_TITLE,Nunca mostrar,Never show,Nunca mostrar
+NOTE_NEVER_HINT,Um item por linha. Ex.: remos na água,One item per line. E.g.: oars in the water,Un ítem por línea. Ej.: remos en el agua
+NOTE_DONE,Pronto,Done,Listo
+NOTE_HERE,Comentário neste keyframe,Comment on this keyframe,Comentario en este keyframe
+SCRIPT_BUTTON,Roteiro,Script,Guion
+SCRIPT_TITLE,Roteiro de direção,Direction script,Guion de dirección
+SCRIPT_INTRO,"O que você escreve aqui e em cada keyframe vai junto com o vídeo, com os tempos exatos, para a IA seguir.","What you write here and on each keyframe goes out with the video, with exact timings, for the AI to follow.","Lo que escribes aquí y en cada keyframe sale junto con el video, con los tiempos exactos, para que la IA lo siga."
+SCRIPT_STYLE,Estilo e regras do filme,Style and rules of the movie,Estilo y reglas de la película
+SCRIPT_STYLE_HINT,"Ex.: desenho animado 2D, traço limpo, pôr do sol.","E.g.: 2D cartoon, clean lines, sunset.","Ej.: dibujo animado 2D, trazo limpio, atardecer."
+SCRIPT_NEVER,Nunca mostrar no filme,Never show in the movie,Nunca mostrar en la película
+SCRIPT_NEVER_HINT,Um item por linha. Ex.: pessoas no píer,One item per line. E.g.: people on the pier,Un ítem por línea. Ej.: personas en el muelle
+SCRIPT_SCENE,Cena %d · %s a %s: o que acontece,Scene %d · %s to %s: what happens,Escena %d · %s a %s: qué pasa
+SCRIPT_SCENE_HINT,Ex.: a câmera avança pelo píer enquanto o barco se aproxima ao fundo.,E.g.: the camera moves down the pier while the boat approaches in the distance.,Ej.: la cámara avanza por el muelle mientras el barco se acerca al fondo.
+SCRIPT_NOTES,Comentários dos keyframes (toque para ir até lá),Keyframe comments (tap to go there),Comentarios de los keyframes (toca para ir)
+SCRIPT_NO_NOTES,"Nenhum comentário ainda. Selecione um elemento, vá até o instante e toque em Comentar.","No comments yet. Select an element, go to the moment and tap Comment.","Ningún comentario todavía. Selecciona un elemento, ve al instante y toca Comentar."
+SCRIPT_COPY,Copiar roteiro,Copy script,Copiar guion
+SCRIPT_COPIED,Roteiro copiado. Cole na conversa com a IA.,Script copied. Paste it into your AI chat.,Guion copiado. Pégalo en el chat con la IA.
+EXPORT_STEP_VIDEO,Gravando o vídeo,Recording the video,Grabando el video
+EXPORT_STEP_DEPTH,Gravando a profundidade,Recording depth,Grabando la profundidad
+EXPORT_STEP_MASKS,Gravando as máscaras,Recording masks,Grabando las máscaras
+EXPORT_STEP_STILLS,Salvando os quadros de referência,Saving reference stills,Guardando los cuadros de referencia
+EXPORT_DONE,Exportado em Exportados › %s,Exported to Exportados › %s,Exportado en Exportados › %s
+EXPORT_FAILED,Não consegui exportar: %s,Could not export: %s,No pude exportar: %s
+HIST_NOTE,Anotação em %s,Note on %s,Nota en %s
+HIST_SCENE_NOTE,Descrição da cena,Scene description,Descripción de la escena
+HIST_DIRECTION,Regras do filme,Movie rules,Reglas de la película
+HELP_NOTES,"Anotações para a IA: selecione um elemento e toque em Comentar para escrever o que acontece naquele keyframe (ele fica azul na linha do tempo), o que o elemento é e o que nunca mostrar. O botão Roteiro junta tudo, por cena. Ao gravar, a pasta Exportados recebe o vídeo, o roteiro com os tempos exatos e os quadros de referência.","Notes for the AI: select an element and tap Comment to write what happens at that keyframe (it turns blue on the timeline), what the element is and what never to show. The Script button gathers everything, scene by scene. When you record, the Exportados folder gets the video, the script with exact timings and the reference stills.","Notas para la IA: selecciona un elemento y toca Comentar para escribir qué pasa en ese keyframe (queda azul en la línea de tiempo), qué es el elemento y qué nunca mostrar. El botón Guion lo junta todo, por escena. Al grabar, la carpeta Exportados recibe el video, el guion con los tiempos exactos y los cuadros de referencia."
+STILL_START,início da cena %d,start of scene %d,inicio de la escena %d
+STILL_END,fim da cena %d,end of scene %d,fin de la escena %d
+STILL_NOTE,comentário de %s,comment on %s,comentario de %s
+DIR_TITLE,Roteiro de direção: %s,Direction script: %s,Guion de dirección: %s
+DIR_VIDEO,Vídeo de previs: `%s` · %s s · %d fps · %d quadros · %d×%d (%s).,Previs video: `%s` · %s s · %d fps · %d frames · %d×%d (%s).,Video de previs: `%s` · %s s · %d fps · %d cuadros · %d×%d (%s).
+DIR_HOWTO_TITLE,Como usar este roteiro,How to use this script,Cómo usar este guion
+DIR_HOWTO_1,"O vídeo de previs é um bloqueio 3D: formas simples marcam posição, tamanho, movimento e câmera. Ele não é a arte final; a aparência vem das descrições abaixo e das referências do personagem.","The previs video is a 3D blocking: simple shapes mark position, size, motion and camera. It is not the final art; the look comes from the descriptions below and from the character references.","El video de previs es un bloqueo 3D: formas simples marcan posición, tamaño, movimiento y cámara. No es el arte final; la apariencia viene de las descripciones de abajo y de las referencias del personaje."
+DIR_HOWTO_2,Siga a câmera e o enquadramento do previs quadro a quadro. Os tamanhos estão em porcentagem da altura do quadro e as posições em terços da tela. Não aproxime nem afaste mais do que o previs.,Follow the previs camera and framing frame by frame. Sizes are given as a percentage of the frame height and positions in thirds of the screen. Do not move closer or farther than the previs does.,Sigue la cámara y el encuadre del previs cuadro a cuadro. Los tamaños están en porcentaje de la altura del cuadro y las posiciones en tercios de la pantalla. No te acerques ni te alejes más que el previs.
+DIR_HOWTO_3,"Só existe o que está em Elenco e objetos, e cada item aparece uma vez só. Não acrescente pessoas, objetos, construções nem detalhes que não estão na lista.","Only what is listed under Cast and objects exists, and each item appears exactly once. Do not add people, objects, buildings or details that are not on the list.","Solo existe lo que está en Reparto y objetos, y cada ítem aparece una sola vez. No agregues personas, objetos, construcciones ni detalles que no estén en la lista."
+DIR_HOWTO_4,Respeite cada lista Nunca mostrar: a do filme e a de cada elemento.,Respect every Never show list: the movie's and each element's.,Respeta cada lista Nunca mostrar: la de la película y la de cada elemento.
+DIR_HOWTO_5,O que está fora de quadro numa cena não aparece nela. O que sai de quadro só volta se o roteiro disser que entra de novo.,Whatever is out of frame in a scene does not appear in it. Whatever leaves the frame only comes back if the script says it enters again.,Lo que está fuera de cuadro en una escena no aparece en ella. Lo que sale de cuadro solo vuelve si el guion dice que entra de nuevo.
+DIR_HOWTO_7,"Esquerda e direita são sempre as da tela, do ponto de vista de quem assiste.","Left and right always mean screen left and right, from the viewer's point of view.","Izquierda y derecha son siempre las de la pantalla, desde el punto de vista de quien mira."
+DIR_STYLE_TITLE,Estilo e regras do filme,Style and rules of the movie,Estilo y reglas de la película
+DIR_EMPTY,(não informado),(not provided),(no informado)
+DIR_NEVER,Nunca mostrar,Never show,Nunca mostrar
+DIR_CAST_TITLE,Elenco e objetos,Cast and objects,Reparto y objetos
+DIR_CAST_INTRO,Tudo o que existe no filme. Cada item aparece uma vez só.,Everything that exists in the movie. Each item appears exactly once.,Todo lo que existe en la película. Cada ítem aparece una sola vez.
+DIR_KIND_character,personagem,character,personaje
+DIR_KIND_object,objeto,object,objeto
+DIR_ANIMATED,com movimento,moving,con movimiento
+DIR_FIXED,parado,static,quieto
+DIR_NO_DESC,(sem descrição; a forma do previs vale só como posição e tamanho),(no description; the previs shape only gives position and size),(sin descripción; la forma del previs solo vale como posición y tamaño)
+DIR_MASK_COLOR,Cor no vídeo de máscaras: %s.,Color in the mask video: %s.,Color en el video de máscaras: %s.
+DIR_SCENE_TITLE,Cena %d: %s a %s (quadros %d a %d),Scene %d: %s to %s (frames %d to %d),Escena %d: %s a %s (cuadros %d a %d)
+DIR_WHAT,O que acontece,What happens,Qué pasa
+DIR_CAMERA,Câmera,Camera,Cámara
+DIR_NO_CAMERA,sem câmera nesta cena,no camera in this scene,sin cámara en esta escena
+DIR_LENS,lente %s mm,%s mm lens,lente %s mm
+DIR_CAM_HEIGHT,a %s m do chão,%s m above the ground,a %s m del suelo
+DIR_TO,a,to,a
+DIR_CAM_STATIC,parada,static,quieta
+DIR_CAM_FORWARD,avança %s m,moves forward %s m,avanza %s m
+DIR_CAM_BACK,recua %s m,moves back %s m,retrocede %s m
+DIR_CAM_RIGHT,desliza %s m para a direita,slides %s m to the right,se desliza %s m a la derecha
+DIR_CAM_LEFT,desliza %s m para a esquerda,slides %s m to the left,se desliza %s m a la izquierda
+DIR_CAM_UP,sobe %s m,rises %s m,sube %s m
+DIR_CAM_DOWN,desce %s m,lowers %s m,baja %s m
+DIR_CAM_PAN_L,gira %s° para a esquerda,pans %s° to the left,gira %s° a la izquierda
+DIR_CAM_PAN_R,gira %s° para a direita,pans %s° to the right,gira %s° a la derecha
+DIR_CAM_TILT_U,inclina %s° para cima,tilts %s° up,inclina %s° hacia arriba
+DIR_CAM_TILT_D,inclina %s° para baixo,tilts %s° down,inclina %s° hacia abajo
+DIR_CAM_ROLL,rola %s°,rolls %s°,rota %s° sobre el eje
+DIR_CAM_ZOOM,zoom de %s para %s mm,zooms from %s to %s mm,zoom de %s a %s mm
+DIR_IN_FRAME,Em quadro,In frame,En cuadro
+DIR_ALWAYS,a cena toda,the whole scene,toda la escena
+DIR_OUT_FRAME,Fora de quadro nesta cena (não mostrar),Out of frame in this scene (do not show),Fuera de cuadro en esta escena (no mostrar)
+DIR_ENTERS,entra em quadro %s,enters the frame %s,entra en cuadro %s
+DIR_EXITS,sai de quadro %s,leaves the frame %s,sale de cuadro %s
+DIR_VIA_left,pela esquerda,from the left,por la izquierda
+DIR_VIA_right,pela direita,from the right,por la derecha
+DIR_VIA_top,por cima,from the top,por arriba
+DIR_VIA_bottom,por baixo,from the bottom,por abajo
+DIR_GONE,Não mostrar a partir daqui.,Do not show it from here on.,No mostrar a partir de aquí.
+DIR_MOVES,Movimento dos elementos,Element motion,Movimiento de los elementos
+DIR_MOVE,desloca %s m em %s s (%s m/s),travels %s m in %s s (%s m/s),se desplaza %s m en %s s (%s m/s)
+DIR_MOVE_UP,sobe %s m,rises %s m,sube %s m
+DIR_MOVE_DOWN,desce %s m,drops %s m,baja %s m
+DIR_MOVE_NEAR,chega %s m mais perto da câmera,gets %s m closer to the camera,queda %s m más cerca de la cámara
+DIR_MOVE_FAR,fica %s m mais longe da câmera,gets %s m farther from the camera,queda %s m más lejos de la cámara
+DIR_MOVE_SCREEN,na tela vai de [%s] para [%s],on screen goes from [%s] to [%s],en pantalla va de [%s] a [%s]
+DIR_TURN_L,gira %s° no sentido anti-horário (visto de cima),turns %s° counterclockwise (seen from above),gira %s° en sentido antihorario (visto desde arriba)
+DIR_TURN_R,gira %s° no sentido horário (visto de cima),turns %s° clockwise (seen from above),gira %s° en sentido horario (visto desde arriba)
+DIR_TILTS,inclina %s°,tilts %s°,se inclina %s°
+DIR_SCALE,muda de tamanho de %s× para %s×,changes size from %s× to %s×,cambia de tamaño de %s× a %s×
+DIR_POS_H_left,à esquerda,on the left,a la izquierda
+DIR_POS_H_center,no centro,in the center,en el centro
+DIR_POS_H_right,à direita,on the right,a la derecha
+DIR_POS_V_top,no alto,at the top,arriba
+DIR_POS_V_middle,a meia altura,at mid height,a media altura
+DIR_POS_V_bottom,embaixo,at the bottom,abajo
+DIR_HEIGHT,%s%% da altura do quadro,%s%% of the frame height,%s%% de la altura del cuadro
+DIR_DISTANCE,a %s m da câmera,%s m from the camera,a %s m de la cámara
+DIR_CUT,cortado pela borda (%s),cut by the frame edge (%s),cortado por el borde (%s)
+DIR_FILLS,ocupa o quadro inteiro,fills the whole frame,ocupa todo el cuadro
+DIR_OFF_SCREEN,fora de quadro,out of frame,fuera de cuadro
+DIR_SHOT_extreme_wide,figura pequena ao longe,small figure in the distance,figura pequeña a lo lejos
+DIR_SHOT_wide,plano geral,wide shot,plano general
+DIR_SHOT_full,corpo inteiro,full body shot,cuerpo entero
+DIR_SHOT_american,plano americano (dos joelhos para cima),cowboy shot (knees up),plano americano (de las rodillas hacia arriba)
+DIR_SHOT_medium,plano médio (da cintura para cima),medium shot (waist up),plano medio (de la cintura hacia arriba)
+DIR_SHOT_closeup,primeiro plano (ombros e rosto),close-up (shoulders and face),primer plano (hombros y rostro)
+DIR_SHOT_extreme_closeup,close extremo,extreme close-up,primerísimo primer plano
+DIR_FACING_front,de frente para a câmera,facing the camera,de frente a la cámara
+DIR_FACING_back,de costas para a câmera,back to the camera,de espaldas a la cámara
+DIR_FACING_left,"de perfil, virado para a esquerda da tela","in profile, facing screen left","de perfil, mirando a la izquierda de la pantalla"
+DIR_FACING_right,"de perfil, virado para a direita da tela","in profile, facing screen right","de perfil, mirando a la derecha de la pantalla"
+DIR_FRAMING,Enquadramento,Framing,Encuadre
+DIR_START,início da cena,scene start,inicio de la escena
+DIR_END,fim da cena,scene end,fin de la escena
+DIR_TIMELINE,Linha do tempo,Timeline,Línea de tiempo
+DIR_FRAME_ABBR,quadro,frame,cuadro
+DIR_STILLS_TITLE,Quadros de referência,Reference stills,Cuadros de referencia
+DIR_STILLS_INTRO,"Imagens do previs nos instantes marcados, no tamanho do vídeo. Servem de primeiro e último quadro de cada trecho.","Previs images at the marked moments, at the video size. Use them as the first and last frame of each segment.","Imágenes del previs en los instantes marcados, al tamaño del video. Sirven de primer y último cuadro de cada tramo."
+DIR_NEGATIVE_TITLE,Lista negativa (junte ao prompt negativo),Negative list (add it to the negative prompt),Lista negativa (añádela al prompt negativo)
+RECORD_PACKAGE,"Pacote para a IA: filme inteiro, com guias","AI package: whole movie, with guides","Paquete para la IA: película completa, con guías"
+RECORD_PACKAGE_SCENE,"Pacote para a IA: só esta cena, com guias","AI package: this scene only, with guides","Paquete para la IA: solo esta escena, con guías"
+DIR_FILES_TITLE,Arquivos desta pasta,Files in this folder,Archivos de esta carpeta
+DIR_FILE_video,o vídeo de previs.,the previs video.,el video de previs.
+DIR_FILE_data,"os mesmos dados deste roteiro para programas: a caixa de cada elemento na tela a cada meio segundo, os keyframes comentados e a câmera em cada quadro.","the same data as this script for programs: each element's screen box every half second, the commented keyframes and the camera at every frame.","los mismos datos de este guion para programas: la caja de cada elemento en pantalla cada medio segundo, los keyframes comentados y la cámara en cada cuadro."
+DIR_FILE_camera,"posição e lente da câmera em cada quadro, no formato RealEstate10K, para modelos com controle de câmera.","camera position and lens for every frame, in RealEstate10K format, for camera-controlled models.","posición y lente de la cámara en cada cuadro, en formato RealEstate10K, para modelos con control de cámara."
+DIR_FILE_depth,"profundidade exata da cena 3D, quadro a quadro com o vídeo. Branco é perto, preto é longe ou céu. Escala logarítmica de %s m (branco) a %s m (preto).","exact depth of the 3D scene, frame for frame with the video. White is near, black is far or sky. Logarithmic scale from %s m (white) to %s m (black).","profundidad exacta de la escena 3D, cuadro a cuadro con el video. Blanco es cerca, negro es lejos o cielo. Escala logarítmica de %s m (blanco) a %s m (negro)."
+DIR_FILE_masks,"uma cor chapada por elemento, quadro a quadro com o vídeo. As cores estão em Elenco e objetos; preto é o fundo.","one flat color per element, frame for frame with the video. Colors are listed under Cast and objects; black is the background.","un color plano por elemento, cuadro a cuadro con el video. Los colores están en Reparto y objetos; negro es el fondo."
+NOTES_COUNT,Keyframes com comentário: %d,Keyframes with a comment: %d,Keyframes con comentario: %d
+DIR_HOWTO_6,"Cada comentário da linha do tempo vale a partir do instante e do quadro indicados. Não adiante nem atrase a ação. Os números de quadro são os deste vídeo; se o vídeo final tiver outra taxa de quadros, use os tempos em segundos.","Each timeline comment applies from the given time and frame. Do not advance or delay the action. Frame numbers refer to this video; if the final video uses another frame rate, go by the times in seconds.","Cada comentario de la línea de tiempo vale desde el instante y el cuadro indicados. No adelantes ni atrases la acción. Los números de cuadro son los de este video; si el video final tiene otra tasa de cuadros, usa los tiempos en segundos."

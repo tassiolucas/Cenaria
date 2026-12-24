@@ -1,7 +1,8 @@
 class_name Anim
 extends RefCounted
 ## Keyframes de elementos (posição, rotação, escala, lente). Funções puras, sem nós.
-## Uma chave: {"t": seg, "pos": [x,y,z], "rot": [x,y,z] em graus, "scale": [x,y,z], "lens": mm (só câmera)}
+## Uma chave: {"t": seg, "pos": [x,y,z], "rot": [x,y,z] em graus, "scale": [x,y,z], "lens": mm (só câmera),
+##             "note": comentário do diretor sobre aquele instante (opcional)}
 
 const SAME_TIME := 0.02
 
@@ -63,9 +64,12 @@ static func _key_values(k: Dictionary, base: Dictionary) -> Dictionary:
 
 
 ## Insere ou substitui a chave no tempo t, mantendo a lista ordenada.
+## O comentário da chave antiga continua nela: mexer no objeto não apaga o que foi escrito.
 static func set_key(keys: Array, key: Dictionary) -> void:
 	for i in keys.size():
 		if abs(float(keys[i].t) - float(key.t)) < SAME_TIME:
+			if not key.has("note") and String(keys[i].get("note", "")) != "":
+				key.note = keys[i].note
 			keys[i] = key
 			return
 	keys.append(key)

@@ -96,7 +96,7 @@ static func describe(a: Dictionary, b: Dictionary) -> Array:
 			return ["HIST_SCENE_ORDER", ""]
 	for i in ca.size():
 		if ca[i] != cb[i]:
-			return ["HIST_SCENE_TRIM", ""]
+			return ["HIST_SCENE_NOTE" if _without(ca[i], ["note"]) == _without(cb[i], ["note"]) else "HIST_SCENE_TRIM", ""]
 	for id in tb:
 		if not ta.has(id):
 			continue
@@ -114,13 +114,40 @@ static func describe(a: Dictionary, b: Dictionary) -> Array:
 		var kb := _by(y.get("tracks", []), "elementId")
 		for eid in eb:
 			var title := String(eb[eid].get("title", ""))
-			if ka.get(eid, {}).get("keys", []) != kb.get(eid, {}).get("keys", []):
-				return ["HIST_ANIM", title]
+			var keys_a: Array = ka.get(eid, {}).get("keys", [])
+			var keys_b: Array = kb.get(eid, {}).get("keys", [])
+			if keys_a != keys_b:
+				return ["HIST_NOTE" if _no_notes(keys_a) == _no_notes(keys_b) else "HIST_ANIM", title]
 			if ea[eid] != eb[eid]:
 				return ["HIST_EDIT", title]
 		if x.get("activeCameraId", "") != y.get("activeCameraId", ""):
 			return ["HIST_ACTIVE_CAM", String(eb.get(y.get("activeCameraId", ""), {}).get("title", ""))]
+	# fichas dos elementos e regras do filme (textos para a IA)
+	var sa: Dictionary = a.get("cast", {})
+	var sb: Dictionary = b.get("cast", {})
+	if sa != sb:
+		for id in tb:
+			for el in tb[id].get("elements", []):
+				if sa.get(el.get("id", ""), {}) != sb.get(el.get("id", ""), {}):
+					return ["HIST_NOTE", String(el.get("title", ""))]
+		return ["HIST_NOTE", ""]
+	if a.get("direction", {}) != b.get("direction", {}):
+		return ["HIST_DIRECTION", ""]
 	return ["HIST_CHANGE", ""]
+
+
+static func _without(d: Dictionary, fields: Array) -> Dictionary:
+	var out := d.duplicate()
+	for f in fields:
+		out.erase(f)
+	return out
+
+
+static func _no_notes(keys: Array) -> Array:
+	var out := []
+	for k in keys:
+		out.append(_without(k, ["note"]))
+	return out
 
 
 static func _takes(data: Dictionary) -> Dictionary:

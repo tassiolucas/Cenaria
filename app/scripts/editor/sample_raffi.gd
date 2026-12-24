@@ -126,6 +126,33 @@ static func build() -> void:
 	var end := cam.duplicate(true)
 	_look(end, Vector3(0, 1.45, -2.4), target)
 	_key(cam, 8.0, end.pos, end.rot)
+	_notes(boat, raffi, crab_a, crab_b, cam)
+
+
+## Anotações de exemplo para a IA: mostram onde se escreve e o que vai junto com o vídeo.
+static func _notes(boat: Dictionary, raffi: Dictionary, crab_a: Dictionary, crab_b: Dictionary, cam: Dictionary) -> void:
+	Project.data.direction = {
+		"style": "Desenho animado 2D de traço limpo, luz de pôr do sol. As formas simples do previs marcam só posição, tamanho e movimento.",
+		"never": "pessoas no píer\ncasas ou construções além do farol",
+	}
+	Project.data.cast = {
+		boat.id: {"desc": "Barquinho de madeira com um mastro curto e uma vela pequena, para uma pessoa.", "never": "remos na água\nmotor"},
+		raffi.id: {"desc": "Raffi: homem jovem de barba ruiva, camisa jeans, calça cáqui, aljava e um arco nas costas. Um caranguejo pequeno laranja no ombro esquerdo.",
+			"never": "segundo arco\nrosto visível antes de chegar ao píer"},
+	}
+	var take := Project.current_take()
+	Project.data.sequence = {"clips": [{"id": Project.uid(), "takeId": take.id, "in": 0.0, "out": float(take.duration),
+		"note": "Abertura no píer ao pôr do sol. A câmera baixa avança pelo píer até a mesa enquanto o barco do Raffi se aproxima ao fundo."}], "audio": []}
+	_note(crab_a, 4.0, "vira de repente para o mar: percebeu o barco chegando")
+	_note(crab_b, 6.0, "só agora percebe e vira também, mais devagar")
+	_note(cam, 8.0, "a câmera freia suave e para perto da mesa")
+
+
+static func _note(el: Dictionary, t: float, text: String) -> void:
+	var keys := Project.keys_for(el.id)
+	var i := Anim.key_at(keys, t)
+	if i >= 0:
+		keys[i].note = text
 
 
 static func _crab(color: String) -> Array:

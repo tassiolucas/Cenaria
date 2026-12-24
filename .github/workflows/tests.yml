@@ -17,24 +17,53 @@ jobs:
         run: godot --headless --path app --import || true
       - name: Testes
         run: godot --headless --path app -s res://tests/run_tests.gd
-      - name: Prova de gestos (toques simulados na área 3D, na linha do tempo e na lista)
+      - name: Prova de gestos (toques simulados na área 3D, na linha do tempo, na lista e nas anotações)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb ffmpeg > /dev/null
           xvfb-run -a -s "-screen 0 1400x1100x24" godot --path app --rendering-driver opengl3 --rendering-method gl_compatibility -- --lang pt --shot gestos.png raffi ux | tee gestos.log
           grep "UX " gestos.log
           if grep -q "UX FALHA" gestos.log; then exit 1; fi
           grep -q "UX fim" gestos.log
-          test "$(grep -c 'UX ok' gestos.log)" -ge 41
-      - name: Prova de gravação (desktop, sequência de PNG)
+          test "$(grep -c 'UX ok' gestos.log)" -ge 52
+      - name: Prova de gravação (desktop, sequência de PNG, com o roteiro ao lado)
         run: |
+          E=~/.local/share/godot/app_userdata/Cenaria/Exportados
+          rm -rf $E
           xvfb-run -a -s "-screen 0 1400x1100x24" godot --path app --rendering-driver opengl3 --rendering-method gl_compatibility -- --record-test
-          D=$(ls -d ~/.local/share/godot/app_userdata/Cenaria/take_*_frames | head -1)
+          D=$(ls -d $E/*/cena_frames | head -1)
           test "$(ls $D | wc -l)" -eq 120
+          test -s "$(dirname $D)/roteiro.md" && test -s "$(dirname $D)/direcao.json" && test -s "$(dirname $D)/camera.txt"
           ffmpeg -y -loglevel error -framerate 30 -i $D/%05d.png -c:v libx264 -pix_fmt yuv420p take.mp4
       - uses: actions/upload-artifact@v4
         with:
           name: take-de-teste
           path: take.mp4
+      - name: Prova do pacote para a IA (roteiro, quadros, profundidade e máscaras)
+        run: |
+          E=~/.local/share/godot/app_userdata/Cenaria/Exportados
+          rm -rf $E
+          xvfb-run -a -s "-screen 0 1400x1100x24" godot --path app --rendering-driver opengl3 --rendering-method gl_compatibility -- --lang pt --shot pacote.png raffi pacote | tee pacote.log
+          grep "PACOTE " pacote.log
+          if grep -q "PACOTE FALHA" pacote.log; then exit 1; fi
+          grep -q "PACOTE fim" pacote.log
+          test "$(grep -c 'PACOTE ok' pacote.log)" -ge 14
+          P=$(ls -d $E/*/ | head -1)
+          for n in filme profundidade mascaras; do
+            ffmpeg -y -loglevel error -framerate 30 -i $P/${n}_frames/%05d.png -c:v libx264 -pix_fmt yuv420p $P/$n.mp4
+            rm -rf $P/${n}_frames
+          done
+          mkdir -p pacote && cp -r $P/. pacote/
+          # filme com duas cenas: os guias continuam valendo quando o cenário é remontado na troca de cena
+          rm -rf $E
+          xvfb-run -a -s "-screen 0 1400x1100x24" godot --path app --rendering-driver opengl3 --rendering-method gl_compatibility -- --lang pt --shot pacote2.png raffi pacote2 | tee pacote2.log
+          grep "PACOTE " pacote2.log
+          if grep -q "PACOTE FALHA" pacote2.log; then exit 1; fi
+          grep -q "PACOTE fim" pacote2.log
+          test "$(grep -c 'PACOTE ok' pacote2.log)" -ge 5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pacote-para-ia
+          path: pacote
 
   servidor-ia:
     runs-on: ubuntu-latest

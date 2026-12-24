@@ -5,6 +5,7 @@ class_name Icons
 const DEFAULT_COLOR := Color("#d7dbe0")
 const RED := Color("#ff6b6b")
 const YELLOW := Color("#ffd166")
+const BLUE := Color("#7fd1ff")
 
 const _STROKE := 'fill="none" stroke="{c}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"'
 const SHAPES := {
@@ -41,6 +42,8 @@ const SHAPES := {
 	"lock": '<rect x="5" y="11" width="14" height="10" rx="2" fill="{c}"/><path d="M8 11V8a4 4 0 0 1 8 0v3" S/>',
 	"unlock": '<rect x="5" y="11" width="14" height="10" rx="2" S/><path d="M8 11V8a4 4 0 0 1 7.6-1.7" S/>',
 	"target": '<circle cx="12" cy="12" r="3" S/><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" S/>',
+	"note": '<path d="M4 5h16v11h-9l-5 4v-4H4z" S/><path d="M8 9h8M8 12.5h5" S/>',
+	"script": '<path d="M6 3h9l4 4v14H6z" S/><path d="M9 10h7M9 14h7M9 18h4" S/>',
 	"sparkle": '<path d="M11 3l2.2 6.3L19.5 11.5l-6.3 2.2L11 20l-2.2-6.3L2.5 11.5l6.3-2.2z" fill="{c}"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z" fill="{c}"/>',
 }
 

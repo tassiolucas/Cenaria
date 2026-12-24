@@ -61,6 +61,22 @@ var nav_zoom_dir := 0
 var pan_button: Button
 var project_panel: PopupPanel
 var load_error := ""
+# anotações para a IA, roteiro e exportação
+signal export_finished(dir: String, error: String)
+const NOTE_COLOR := Color("#7fd1ff")
+const CAPTION_SECONDS := 2.5   # quanto tempo o comentário de um keyframe fica na tela
+const DEPTH_NEAR := 0.5        # metros: daqui para perto, a profundidade é branca
+const MAX_STILLS := 48
+var notes_panel: NotesPanel
+var notes_el_id := ""
+var notes_dirty := false
+var script_panel: ScriptPanel
+var caption_box: PanelContainer
+var caption_label: Label
+var exporting := false
+var export_step := ""
+var export_height := 1080
+var last_export_dir := ""
 var project_list: VBoxContainer
 var tl_pps := 0.0             # pixels por segundo (0 = ajustar para o filme caber)
 var tl_auto_fit := true      # o filme inteiro fica à vista até o usuário dar zoom por conta própria
@@ -145,8 +161,7 @@ func _ready() -> void:
 	pip_cam.current = true
 	recorder = Recorder.new()
 	add_child(recorder)
-	recorder.progress.connect(func(f, total): status_label.text = "%s %d/%d" % [tr("RECORDING"), f, total])
-	recorder.finished.connect(_on_recorded)
+	recorder.progress.connect(func(f, total): status_label.text = "%s %d/%d" % [export_step if exporting else tr("RECORDING"), f, total])
 	save_timer = Timer.new()
 	save_timer.one_shot = true
 	save_timer.wait_time = 1.0
@@ -351,6 +366,7 @@ func _build_top_bar() -> Control:
 		mode_buttons[m] = b
 		h.add_child(b)
 	h.add_child(_spacer())
+	h.add_child(_ibtn("script", tr("SCRIPT_BUTTON"), _open_script))
 	view_button = _ibtn("camera", tr("VIEW_CAMERA"), _toggle_view, true)
 	h.add_child(view_button)
 	var asp := OptionButton.new()
@@ -368,6 +384,9 @@ func _build_top_bar() -> Control:
 	rec.get_popup().add_theme_font_size_override("font_size", 19)
 	rec.get_popup().add_item(tr("RECORD_FILM"), 0)
 	rec.get_popup().add_item(tr("RECORD_SCENE"), 1)
+	rec.get_popup().add_separator()
+	rec.get_popup().add_item(tr("RECORD_PACKAGE"), 2)
+	rec.get_popup().add_item(tr("RECORD_PACKAGE_SCENE"), 3)
 	rec.get_popup().id_pressed.connect(_on_record_menu)
 	record_button = rec
 	record_button.add_theme_color_override("font_color", Color("#ff6b6b"))
@@ -484,6 +503,24 @@ func _build_viewport() -> Control:
 	status_label.add_theme_font_size_override("font_size", 16)
 	status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	area.add_child(status_label)
+	# legenda de direção: o comentário do keyframe aparece na hora dele (fica fora da gravação)
+	caption_box = PanelContainer.new()
+	caption_box.add_theme_stylebox_override("panel", _pill_box(Color(0.05, 0.06, 0.08, 0.86), 10.0, Color(NOTE_COLOR, 0.6)))
+	caption_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	caption_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	caption_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	caption_box.offset_top = -76
+	caption_box.offset_bottom = -76
+	caption_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	caption_box.visible = false
+	caption_label = Label.new()
+	caption_label.custom_minimum_size = Vector2(520, 0)
+	caption_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption_label.add_theme_font_size_override("font_size", 16)
+	caption_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	caption_box.add_child(caption_label)
+	area.add_child(caption_box)
 	# canto de baixo, vista livre: levar a vista até o selecionado e pôr a câmera na vista atual
 	corner_box = HBoxContainer.new()
 	corner_box.add_theme_constant_override("separation", 8)
@@ -672,6 +709,9 @@ func _build_timeline() -> Control:
 	krow.add_child(addk)
 	krow.add_child(_ibtn("next_key", "", func(): _jump_key(1)))
 	krow.add_child(_ibtn("close", tr("KEY_REMOVE"), _remove_key))
+	var noteb := _ibtn("note", tr("NOTE_BUTTON"), _open_notes, false, Icons.BLUE)
+	noteb.add_theme_color_override("font_color", NOTE_COLOR)
+	krow.add_child(noteb)
 	var auto := CheckButton.new()
 	auto.text = tr("AUTO_KEY")
 	auto.button_pressed = auto_key
@@ -885,7 +925,7 @@ func _open_help() -> void:
 		head.add_child(title)
 		head.add_child(_ibtn("close", "", func(): help_panel.hide()))
 		v.add_child(head)
-		for key in ["HELP_VIEW", "HELP_SELECT", "HELP_CAMERA", "HELP_UNDO", "HELP_TIMELINE", "HELP_LIST", "HELP_FILES"]:
+		for key in ["HELP_VIEW", "HELP_SELECT", "HELP_CAMERA", "HELP_UNDO", "HELP_TIMELINE", "HELP_LIST", "HELP_NOTES", "HELP_FILES"]:
 			var l := Label.new()
 			l.text = tr(key)
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1163,6 +1203,10 @@ func _duplicate_selected() -> void:
 	var p := Anim.v3(copy.pos) + Vector3(0.6, 0, 0.6)
 	copy.pos = Anim.arr(p)
 	Project.add_element(copy)
+	# a cópia leva a ficha do original (o que é e o que nunca mostrar)
+	var sheet := _sheet(el.id)
+	if not sheet.is_empty():
+		_sheet(copy.id, true).merge(sheet.duplicate(true))
 	_rebuild_all()
 	_select(copy.id)
 	_changed()
@@ -1282,6 +1326,7 @@ func _refresh_inspector() -> void:
 		note.add_theme_font_size_override("font_size", 14)
 		note.add_theme_color_override("font_color", Color("#ffd166"))
 		inspector.add_child(note)
+	_notes_summary(el)
 
 	_section(tr("POSITION"))
 	_vec_row(v.pos, 0.05, func(vec): _commit(el, {"pos": vec}))
@@ -1626,22 +1671,12 @@ func _seq_apply(t: float) -> void:
 
 
 func _on_record_menu(id: int) -> void:
-	if id == 0:
-		_seq_export()
-	else:
-		_start_recording()
+	_export("film" if id in [0, 2] else "scene", id >= 2)
 
 
 ## Grava o filme inteiro, cena após cena.
 func _seq_export() -> void:
-	if recorder.recording:
-		return
-	playing = false
-	play_button.icon = Icons.tex("play")
-	record_button.disabled = true
-	_pip_off()
-	var path := OS.get_user_data_dir().path_join("filme_%d.mp4" % Time.get_unix_time_from_system())
-	recorder.record(sub_viewport, _seq_apply, _seq_total(), 30, path, Recorder.output_size(aspect, 1080))
+	_export("film", false)
 
 
 func _film_changed() -> void:
@@ -1978,8 +2013,14 @@ func _draw_timeline() -> void:
 			var x := _tl_x(float(k.t))
 			var r := 7.0
 			var here: bool = abs(float(k.t) - time) < Anim.SAME_TIME
-			c.draw_colored_polygon(PackedVector2Array([Vector2(x, mid - r), Vector2(x + r, mid), Vector2(x, mid + r), Vector2(x - r, mid)]),
-				Color.WHITE if here else Color("#ffd166"))
+			var noted: bool = Direction.note_of(k) != ""
+			var pts := PackedVector2Array([Vector2(x, mid - r), Vector2(x + r, mid), Vector2(x, mid + r), Vector2(x - r, mid)])
+			c.draw_colored_polygon(pts, Color.WHITE if here else (NOTE_COLOR if noted else Color("#ffd166")))
+			if noted:
+				# azul = tem comentário; o contorno continua visível com o cursor em cima
+				pts.append(pts[0])
+				c.draw_polyline(pts, NOTE_COLOR, 2.0)
+				c.draw_circle(Vector2(x, mid - r - 3.5), 2.2, NOTE_COLOR)
 	# cursor
 	var px := _tl_fx(_film_t())
 	c.draw_line(Vector2(px, 0), Vector2(px, c.size.y), ACCENT, 2)
@@ -2261,6 +2302,7 @@ func _scrub(t: float) -> void:
 func _apply_time() -> void:
 	world.apply_time(Project.current_take(), time)
 	world.show_selection(selected_id)
+	_refresh_caption()
 
 
 ## Toca o filme a partir do cursor, passando de cena em cena.
@@ -2844,39 +2886,437 @@ func _pilot_commit() -> void:
 # ---------------------------------------------------------------- gravação
 
 func _start_recording() -> void:
-	var cam_el := Project.active_camera()
-	if cam_el.is_empty() or recorder.recording:
+	_export("scene", false)
+
+
+# ---------------------------------------------------------------- anotações para a IA
+#
+# O diretor escreve em quatro lugares: no keyframe (o que acontece naquele instante), na ficha do
+# elemento (o que ele é e o que nunca mostrar, para o filme inteiro), na cena (o que acontece nela)
+# e nas regras do filme. Tudo isso sai junto com o vídeo, no roteiro de direção.
+
+## Ficha do elemento, válida no filme inteiro: {"desc", "never"}. Fica no projeto, pelo id.
+func _sheet(id: String, create := false) -> Dictionary:
+	var cast: Dictionary = Project.data.get("cast", {})
+	if not cast.has(id):
+		if not create:
+			return {}
+		cast[id] = {}
+		Project.data.cast = cast
+	return cast[id]
+
+
+## O keyframe do elemento no instante em que o cursor está, ou {} se não houver.
+func _key_here(el: Dictionary) -> Dictionary:
+	var keys := Project.keys_for(el.id)
+	var i := Anim.key_at(keys, time)
+	return keys[i] if i >= 0 else {}
+
+
+func _notes_summary(el: Dictionary) -> void:
+	var b := _ibtn("note", tr("NOTES_TITLE"), _open_notes, false, Icons.BLUE)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	inspector.add_child(b)
+	var sheet := _sheet(el.id)
+	var lines := PackedStringArray()
+	var here := Direction.note_of(_key_here(el))
+	if here != "":
+		lines.append("%s: %s" % [tr("NOTE_HERE"), here])
+	if String(sheet.get("desc", "")).strip_edges() != "":
+		lines.append(String(sheet.desc).strip_edges())
+	var never := Direction.to_list(sheet.get("never", ""))
+	if not never.is_empty():
+		lines.append("%s: %s" % [tr("NOTE_NEVER_TITLE"), "; ".join(PackedStringArray(never))])
+	var commented := Project.keys_for(el.id).filter(func(k): return Direction.note_of(k) != "").size()
+	if commented > 0:
+		lines.append(tr("NOTES_COUNT") % commented)
+	var info := Label.new()
+	info.text = "\n".join(lines) if not lines.is_empty() else tr("NOTES_NONE")
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.max_lines_visible = 7
+	info.add_theme_font_size_override("font_size", 14)
+	info.add_theme_color_override("font_color", NOTE_COLOR if not lines.is_empty() else Color(1, 1, 1, 0.5))
+	inspector.add_child(info)
+
+
+## Abre as anotações do selecionado (ou da câmera que grava) no instante em que o cursor está.
+func _open_notes() -> void:
+	var el := _key_target()
+	if el.is_empty():
 		_toast(tr("NO_CAMERA"))
 		return
+	if notes_panel == null:
+		notes_panel = NotesPanel.new()
+		notes_panel.theme = theme
+		add_child(notes_panel)
+		notes_panel.text_edited.connect(_notes_edited)
+		notes_panel.make_key.connect(_notes_make_key)
+		notes_panel.popup_hide.connect(_notes_closed)
+	notes_el_id = el.id
+	_fill_notes()
+	# no alto da tela, para o teclado do iPad não cobrir os campos
+	notes_panel.popup(Rect2i(int(size.x * 0.5) - 330, 24, 660, 0))
+	notes_panel.reset_size()
+	notes_panel.focus_first()
+
+
+func _fill_notes() -> void:
+	var el := Project.find_element(notes_el_id)
+	var key := _key_here(el)
+	var sheet := _sheet(el.id)
+	notes_panel.open_for(String(el.get("title", "")), "%.1f s" % _film_t(), not key.is_empty(), String(key.get("note", "")),
+		String(sheet.get("desc", "")), String(sheet.get("never", "")), el.kind in Direction.SEEN)
+
+
+## Comentar um instante sem keyframe: cria o keyframe ali, com o elemento como está, e abre o campo.
+func _notes_make_key() -> void:
+	_select(notes_el_id)
+	_add_key()
+	_fill_notes()
+	notes_panel.reset_size()
+	notes_panel.focus_first()
+
+
+func _notes_edited(field: String, text: String) -> void:
+	var el := Project.find_element(notes_el_id)
+	if el.is_empty():
+		return
+	if field == "note":
+		var key := _key_here(el)
+		if key.is_empty():
+			return
+		if text.strip_edges() == "":
+			key.erase("note")
+		else:
+			key.note = text
+		tracks_view.queue_redraw()
+		_refresh_caption()
+	else:
+		var sheet := _sheet(el.id, true)
+		if text.strip_edges() == "":
+			sheet.erase(field)
+		else:
+			sheet[field] = text
+		if sheet.is_empty():
+			Project.data.cast.erase(el.id)
+	notes_dirty = true
+	save_timer.start()
+
+
+## Fechou um painel de texto: o que foi escrito vira um passo do histórico.
+func _notes_closed() -> void:
+	if notes_dirty:
+		notes_dirty = false
+		_changed()
+	_refresh_inspector()
+	tracks_view.queue_redraw()
+
+
+## Legenda de direção: mostra o comentário dos keyframes do instante atual (e por alguns segundos depois).
+func _refresh_caption() -> void:
+	if caption_box == null:
+		return
+	var found := []
+	if not exporting:
+		var take := Project.current_take()
+		var titles := {}
+		for el in take.get("elements", []):
+			titles[el.id] = String(el.get("title", ""))
+		for trk in take.get("tracks", []):
+			for k in trk.get("keys", []):
+				var kt := float(k.t)
+				if Direction.note_of(k) != "" and kt <= time + Anim.SAME_TIME and time < kt + CAPTION_SECONDS:
+					found.append([kt, "%s: %s" % [titles.get(trk.elementId, ""), Direction.note_of(k)]])
+		found.sort_custom(func(a, b): return a[0] < b[0])
+	var lines := PackedStringArray()
+	for f in found.slice(-2):
+		lines.append(f[1])
+	caption_label.text = "\n".join(lines)
+	caption_box.visible = not lines.is_empty()
+	caption_box.reset_size()
+
+
+# ---------------------------------------------------------------- roteiro de direção
+
+## O que o painel do roteiro mostra: regras do filme, descrição de cada cena e os comentários em ordem.
+func _script_model() -> Dictionary:
+	var rules: Dictionary = Project.data.get("direction", {})
+	var scenes := []
+	var notes := []
+	var acc := 0.0
+	for c in _clips():
+		var take := Project.find_take(c.takeId)
+		var t_in := float(c["in"])
+		var t_out := float(c.out)
+		scenes.append({"start": acc, "end": acc + t_out - t_in, "note": String(c.get("note", ""))})
+		var titles := {}
+		for el in take.get("elements", []):
+			titles[el.id] = String(el.get("title", ""))
+		for trk in take.get("tracks", []):
+			for k in trk.get("keys", []):
+				var kt := float(k.t)
+				if Direction.note_of(k) != "" and kt >= t_in - 0.011 and kt <= t_out + 0.011:
+					notes.append({"t": acc + clamp(kt, t_in, t_out) - t_in, "who": titles.get(trk.elementId, ""), "note": Direction.note_of(k)})
+		acc += t_out - t_in
+	notes.sort_custom(func(a, b): return a.t < b.t)
+	return {"style": String(rules.get("style", "")), "never": String(rules.get("never", "")), "scenes": scenes, "notes": notes}
+
+
+func _open_script() -> void:
+	if script_panel == null:
+		script_panel = ScriptPanel.new()
+		script_panel.theme = theme
+		add_child(script_panel)
+		script_panel.text_edited.connect(_script_edited)
+		script_panel.jump.connect(_script_jump)
+		script_panel.copy_pressed.connect(_copy_script)
+		script_panel.export_pressed.connect(_script_export)
+		script_panel.popup_hide.connect(_notes_closed)
+	script_panel.open_with(_script_model())
+	script_panel.popup(Rect2i(int(size.x * 0.5) - 380, 24, 760, 0))
+	script_panel.reset_size()
+
+
+func _script_jump(film_time: float) -> void:
+	script_panel.hide()
+	_film_seek(film_time)
+	_refresh_inspector()
+
+
+func _script_export(scope: String) -> void:
+	script_panel.hide()
+	_export(scope, true)
+
+
+func _script_edited(field: String, index: int, text: String) -> void:
+	if field == "scene":
+		var clips := _clips()
+		if index < 0 or index >= clips.size():
+			return
+		if text.strip_edges() == "":
+			clips[index].erase("note")
+		else:
+			clips[index].note = text
+	else:
+		var rules: Dictionary = Project.data.get("direction", {})
+		if text.strip_edges() == "":
+			rules.erase(field)
+		else:
+			rules[field] = text
+		if rules.is_empty():
+			Project.data.erase("direction")
+		else:
+			Project.data.direction = rules
+	notes_dirty = true
+	save_timer.start()
+
+
+## Copia o roteiro em texto para colar na conversa com a IA (sem gravar nada).
+func _copy_script() -> String:
+	var text := Direction.markdown(_direction_doc("film", "filme.mp4"))
+	DisplayServer.clipboard_set(text)
+	_toast(tr("SCRIPT_COPIED"))
+	return text
+
+
+## As cenas do filme (ou só a atual), com a caixa de cada elemento, para montar o roteiro.
+func _direction_scenes(scope: String) -> Array:
+	var out := []
+	var boxes := {}   # id do take -> {id do elemento: caixa local}
+	var built_other := false
+	var acc := 0.0
+	var clips := _clips()
+	for i in clips.size():
+		var c: Dictionary = clips[i]
+		if scope == "scene" and i != sel_clip:
+			continue
+		var take := Project.find_take(c.takeId)
+		if not boxes.has(c.takeId):
+			if c.takeId != Project.current_take_id or built_other:
+				world.build(take)   # monta o cenário dessa cena só para medir os elementos
+				built_other = true
+			var b := {}
+			for el in take.get("elements", []):
+				if el.kind in Direction.SEEN:
+					b[el.id] = world.local_aabb(el.id)
+			boxes[c.takeId] = b
+		out.append({"clip": c, "take": take, "start": acc, "boxes": boxes[c.takeId]})
+		acc += _clip_len(c)
+	if built_other:
+		_rebuild_all()
+	return out
+
+
+func _export_height() -> int:
+	return 720 if "--record-test" in OS.get_cmdline_user_args() else export_height
+
+
+func _direction_doc(scope: String, file: String) -> Dictionary:
+	var scenes := _direction_scenes(scope)
+	var total := 0.0
+	for sc in scenes:
+		total += _clip_len(sc.clip)
+	var out_size := Recorder.output_size(aspect, _export_height())
+	return Direction.build(Project.data, scenes, {"file": file, "fps": 30, "frames": int(ceil(total * 30)),
+		"width": out_size.x, "height": out_size.y, "aspect": aspect})
+
+
+# ---------------------------------------------------------------- exportação
+#
+# Toda gravação monta uma pasta em Exportados com o vídeo, o roteiro de direção (texto e dados),
+# a trilha da câmera e os quadros de referência. Com os guias, vão também o vídeo de profundidade
+# e o de máscaras, quadro a quadro com o vídeo principal.
+
+## Uma passada de gravação. Devolve o erro ("" se deu certo).
+func _record_pass(label: String, sample_fn: Callable, duration: float, path: String, out_size: Vector2i) -> String:
+	export_step = label
+	var result := []
+	recorder.finished.connect(func(p, e): result.append_array([p, e]), CONNECT_ONE_SHOT)
+	recorder.record(sub_viewport, sample_fn, duration, 30, path, out_size)
+	while result.is_empty():
+		await get_tree().process_frame
+	return String(result[1])
+
+
+## Cada renderizador trata a cor de um shader próprio de um jeito (o do iPad converte de linear
+## para sRGB no fim; o de compatibilidade não). Em vez de supor, mede: pinta tudo de cinza 0,5 e
+## vê que cinza chega na imagem. Devolve true se o shader precisa desfazer a conversão.
+func _depth_needs_linear(sample_fn: Callable) -> bool:
+	world.set_look("depth", {"probe": 0.5})
+	sample_fn.call(0.0)
+	for i in 2:
+		await RenderingServer.frame_post_draw
+	var img := sub_viewport.get_texture().get_image()
+	var same := 0
+	var brighter := 0
+	for y in range(0, img.get_height(), 8):
+		for x in range(0, img.get_width(), 8):
+			var r := img.get_pixel(x, y).r
+			if abs(r - 0.5) < 0.04:
+				same += 1
+			elif abs(r - 0.735) < 0.04:
+				brighter += 1
+	return brighter > same
+
+
+static func _mask_color(i: int) -> Color:
+	return Color.from_hsv(fmod(0.08 + i * 0.6180339, 1.0), 0.9 if i % 2 == 0 else 0.55, 1.0 if i % 3 != 2 else 0.7)
+
+
+static func _write_text(path: String, text: String) -> bool:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(text)
+	f.close()
+	return true
+
+
+## scope: "film" (todas as cenas em ordem) ou "scene" (só a cena atual). guides: grava também
+## a profundidade e as máscaras.
+func _export(scope: String, guides: bool) -> void:
+	if recorder.recording or exporting:
+		return
+	var cam_el := Project.active_camera()
+	if cam_el.is_empty():
+		_toast(tr("NO_CAMERA"))
+		return
+	exporting = true
 	playing = false
 	play_button.icon = Icons.tex("play")
 	record_button.disabled = true
 	_pip_off()
-	world.cams[cam_el.id].current = true
-	world.set_gizmos_visible(false)
-	var take := Project.current_take()
-	var path := OS.get_user_data_dir().path_join("take_%d.mp4" % Time.get_unix_time_from_system())
-	var size := Recorder.output_size(aspect, 1080)
-	if "--record-test" in OS.get_cmdline_user_args():
-		size = Recorder.output_size(aspect, 720)
-	var clip := _cur_clip()
-	var from: float = float(clip["in"])
-	recorder.record(sub_viewport, func(t): world.apply_time(take, from + t), _clip_len(clip), 30, path, size)
+	caption_box.visible = false
+	var back_film_t := _film_t()
+	var base := "filme" if scope == "film" else "cena"
+	var folder := "%s_%s" % [ProjectFile.slug(String(Project.data.get("name", ""))), ProjectFile.stamp_compact()]
+	var dir := OS.get_user_data_dir().path_join("Exportados").path_join(folder)
+	DirAccess.make_dir_recursive_absolute(dir.path_join("quadros"))
+	var out_size := Recorder.output_size(aspect, _export_height())
+	var doc := _direction_doc(scope, base + ".mp4")
+	var sample_fn: Callable = _seq_apply
+	var duration := _seq_total()
+	if scope == "scene":
+		var take := Project.current_take()
+		var clip := _cur_clip()
+		var from: float = float(clip["in"])
+		world.cams[cam_el.id].current = true
+		world.set_gizmos_visible(false)
+		sample_fn = func(t): world.apply_time(take, from + t)
+		duration = _clip_len(clip)
+	doc.files = [{"file": base + ".mp4", "what": "video"}, {"file": "direcao.json", "what": "data"}, {"file": "camera.txt", "what": "camera"}]
 
-
-func _on_recorded(path: String, error: String) -> void:
-	record_button.disabled = false
-	_rebuild_all()
-	status_label.text = tr("RECORD_DONE") if error == "" else error
-	if error == "" and Engine.has_singleton(Recorder.NATIVE_SINGLETON):
+	var err: String = await _record_pass(tr("EXPORT_STEP_VIDEO"), sample_fn, duration, dir.path_join(base + ".mp4"), out_size)
+	if err == "" and guides:
+		var far := 20.0
+		for sc in doc.scenes:
+			for s in sc.samples:
+				for it in s.items:
+					far = max(far, float(it.distance_m) * 1.5)
+		far = min(far, 4000.0)
+		var undo_srgb: bool = await _depth_needs_linear(sample_fn)
+		world.set_look("depth", {"near": DEPTH_NEAR, "far": far, "to_linear": undo_srgb})
+		err = await _record_pass(tr("EXPORT_STEP_DEPTH"), sample_fn, duration, dir.path_join("profundidade.mp4"), out_size)
+		if err == "":
+			var by_id := {}
+			var legend := []
+			for i in doc.cast.size():
+				var col := _mask_color(i)
+				doc.cast[i].mask_color = "#" + col.to_html(false)
+				legend.append({"title": doc.cast[i].title, "color": doc.cast[i].mask_color})
+				for id in doc.cast[i].ids:
+					by_id[id] = col
+			world.set_look("mask", {"colors": by_id})
+			err = await _record_pass(tr("EXPORT_STEP_MASKS"), sample_fn, duration, dir.path_join("mascaras.mp4"), out_size)
+			doc.passes = {
+				"depth": {"file": "profundidade.mp4", "encoding": "log", "near_m": DEPTH_NEAR, "far_m": snappedf(far, 0.01), "srgb_undone_in_shader": undo_srgb,
+					"formula": "z = near_m * (far_m / near_m) ^ (1 - v), v = gray / 255; white = near, black = far or sky"},
+				"masks": {"file": "mascaras.mp4", "background": "#000000", "legend": legend},
+			}
+			doc.files.append({"file": "profundidade.mp4", "what": "depth"})
+			doc.files.append({"file": "mascaras.mp4", "what": "masks"})
+		world.set_look("beauty")
+	if err == "":
+		# quadros de referência: começo e fim de cada cena e cada keyframe comentado
+		export_step = tr("EXPORT_STEP_STILLS")
+		var shots := []
+		var used := {}
+		for sc in doc.scenes:
+			var marks := [[sc.frames[0], tr("STILL_START") % sc.index]]
+			for ev in sc.events:
+				marks.append([ev.frame, "%s: %s" % [ev.who, ev.note]])
+			marks.append([sc.frames[1], tr("STILL_END") % sc.index])
+			for m in marks:
+				if used.has(m[0]) or shots.size() >= MAX_STILLS:
+					continue
+				used[m[0]] = true
+				var file := "quadros/q%05d.jpg" % m[0]
+				shots.append({"t": float(m[0]) / 30.0, "path": dir.path_join(file)})
+				sc.stills.append({"t": snappedf(float(m[0]) / 30.0, 0.001), "frame": m[0], "file": file, "why": m[1]})
+		await recorder.stills(sub_viewport, sample_fn, shots, out_size)
+		if not (_write_text(dir.path_join("direcao.json"), Direction.to_json(doc)) and _write_text(dir.path_join("roteiro.md"), Direction.markdown(doc))
+				and _write_text(dir.path_join("camera.txt"), Direction.camera_re10k(doc))):
+			err = tr("SAVE_FAILED")
+	var gallery := ""
+	if err == "" and Engine.has_singleton(Recorder.NATIVE_SINGLETON):
 		var video: Object = Engine.get_singleton(Recorder.NATIVE_SINGLETON)
-		var gerr: String = video.save_to_gallery(path)
+		var gerr: String = video.save_to_gallery(dir.path_join(base + ".mp4"))
 		if gerr == "pending":  # iOS: a permissão da galeria é assíncrona
 			gerr = await video.gallery_saved
-		status_label.text = tr("RECORD_DONE") + (" · " + tr("SAVED_TO_GALLERY") if gerr == "" else " · " + gerr)
-	print("RECORDED ", path, " ", error)
+		gallery = " · " + (tr("SAVED_TO_GALLERY") if gerr == "" else gerr)
+	exporting = false
+	export_step = ""
+	last_export_dir = dir
+	record_button.disabled = false
+	_film_seek(back_film_t)
+	_rebuild_all()
+	var message: String = (tr("EXPORT_DONE") % folder) if err == "" else (tr("EXPORT_FAILED") % err)
+	status_label.text = message + gallery
+	_toast(message)
+	print("EXPORTADO ", dir, " ", err)
+	export_finished.emit(dir, err)
 	if "--record-test" in OS.get_cmdline_user_args():
-		get_tree().quit(0 if error == "" else 1)
+		get_tree().quit(0 if err == "" else 1)
 
 
 # ---------------------------------------------------------------- prints para conferência (desktop/CI)
@@ -2973,6 +3413,27 @@ func _take_shot(path: String, extra: Array) -> void:
 		print("SALVO nome=", Project.data.get("name", ""), " cenas=", _clips().size(), " elementos=", Project.current_take().elements.size(), " aviso=", load_error)
 	if "projects" in extra:
 		_open_projects()
+	if "notes" in extra:
+		_film_seek(4.0)
+		_select(_ux_el("Caranguejo 1").id)
+		_open_notes()
+	if "script" in extra:
+		_open_script()
+	if "caption" in extra:
+		_film_seek(4.3)
+		_select(_ux_el("Caranguejo 1").id)
+	if "pacote" in extra:
+		export_height = 360
+		await _export("film", true)
+		_package_checks(last_export_dir)
+	if "pacote2" in extra:
+		# filme com duas cenas de takes diferentes: os guias têm que continuar valendo depois da troca de cena
+		for i in 3:
+			await get_tree().process_frame
+		_scene_add("after")
+		export_height = 180
+		await _export("film", true)
+		_package2_checks(last_export_dir)
 	if "ux" in extra:
 		await _ux_checks()
 	if "pilot" in extra:
@@ -2994,9 +3455,8 @@ func _take_shot(path: String, extra: Array) -> void:
 			await get_tree().process_frame
 		_tl_set_pps(_tl_pps_min() * 1.6, _tl_x0())
 	if "export" in extra:
-		_seq_export()
-		await recorder.finished
-		print("EXPORT quadros=", int(ceil(_seq_total() * 30)))
+		await _export("film", false)
+		print("EXPORT quadros=", int(ceil(_seq_total() * 30)), " pasta=", last_export_dir.get_file())
 	for i in 20:
 		await get_tree().process_frame
 	if "drag" in extra:
@@ -3029,6 +3489,163 @@ func _take_shot(path: String, extra: Array) -> void:
 	get_viewport().get_texture().get_image().save_png(path)
 	print("SHOT ", path)
 	get_tree().quit()
+
+
+# ---------------------------------------------------------------- prova do pacote para a IA (desktop/CI)
+# Exporta o exemplo com os guias e confere o que saiu. Roda com: -- --shot <png> raffi pacote
+
+func _pk(ok: bool, what: String) -> void:
+	print(("PACOTE ok: " if ok else "PACOTE FALHA: ") + what)
+
+
+func _package_checks(dir: String) -> void:
+	var doc = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("direcao.json")))
+	_pk(doc is Dictionary and doc.get("format", "") == Direction.FORMAT, "direcao.json abre e tem o formato do roteiro")
+	if not doc is Dictionary:
+		print("PACOTE fim")
+		return
+	var frames := int(doc.video.frames)
+	for pass_name in ["filme", "profundidade", "mascaras"]:
+		var n := DirAccess.get_files_at(dir.path_join(pass_name + "_frames")).size()
+		_pk(n == frames and frames > 0, "%s: %d quadros (esperado %d)" % [pass_name, n, frames])
+	var md := FileAccess.get_file_as_string(dir.path_join("roteiro.md"))
+	_pk(md.contains("percebeu o barco chegando") and md.contains("remos na água") and md.contains("mascaras.mp4") and not md.contains("DIR_"),
+		"roteiro.md traz os comentários, a lista negativa e os guias")
+	var cam_lines := FileAccess.get_file_as_string(dir.path_join("camera.txt")).strip_edges().split("\n")
+	_pk(cam_lines.size() == frames + 1 and cam_lines[1].split(" ").size() == 19, "camera.txt tem uma linha por quadro")
+	var stills := 0
+	var missing := 0
+	for sc in doc.scenes:
+		for st in sc.stills:
+			stills += 1
+			if not FileAccess.file_exists(dir.path_join(st.file)):
+				missing += 1
+	_pk(stills >= 4 and missing == 0, "%d quadros de referência salvos" % stills)
+	var events: Array = doc.scenes[0].events
+	_pk(events.size() == 3 and events[0].who == "Caranguejo 1" and int(events[0].frame) == 120 and events[2].who == "Câmera A",
+		"os 3 comentários do exemplo estão no roteiro, com o quadro exato")
+	var boat: Dictionary = doc.cast.filter(func(c): return c.title == "Barco")[0]
+	_pk(boat.never == ["remos na água", "motor"] and boat.animated and String(boat.mask_color).begins_with("#"), "a ficha do barco vai com descrição, nunca mostrar e cor da máscara")
+
+	# máscaras: a cor de cada elemento aparece dentro da caixa que o roteiro dá para ele
+	var mid := int(frames / 2)
+	var mask := Image.load_from_file(dir.path_join("mascaras_frames/%05d.png" % mid))
+	var sample := {}
+	for s in doc.scenes[0].samples:
+		if int(s.frame) == mid:
+			sample = s
+	var legend := {}
+	for c in doc.cast:
+		legend[c.title] = Color(String(c.mask_color))
+	var found := {}
+	var unknown := 0
+	var total := 0
+	for y in range(0, mask.get_height(), 2):
+		for x in range(0, mask.get_width(), 2):
+			var px := mask.get_pixel(x, y)
+			total += 1
+			var who := ""
+			if px.r + px.g + px.b < 0.12:
+				who = "(fundo)"
+			else:
+				for title in legend:
+					var lc: Color = legend[title]
+					if abs(px.r - lc.r) + abs(px.g - lc.g) + abs(px.b - lc.b) < 0.12:
+						who = title
+						break
+			if who == "":
+				unknown += 1
+				continue
+			if not found.has(who):
+				found[who] = []
+			found[who].append(Vector2(float(x) / mask.get_width(), float(y) / mask.get_height()))
+	var expected := 0
+	var matched := 0
+	for it in sample.get("items", []):
+		if float(it.height) < 0.04:
+			continue
+		expected += 1
+		var box := Rect2(it.box[0], it.box[1], it.box[2], it.box[3]).grow(0.02)
+		for p in found.get(it.el, []):
+			if box.has_point(p):
+				matched += 1
+				break
+	_pk(not sample.is_empty() and expected >= 6 and matched == expected, "máscaras: %d de %d elementos aparecem com a própria cor dentro da caixa do roteiro" % [matched, expected])
+	_pk(float(unknown) / max(total, 1) < 0.05, "máscaras: só cores da legenda e fundo preto (%.1f%% de mistura nas bordas)" % (100.0 * unknown / max(total, 1)))
+
+	# profundidade: o cinza de um ponto do mar confere com a distância calculada pela câmera do roteiro
+	var depth := Image.load_from_file(dir.path_join("profundidade_frames/00000.png"))
+	var row: Array = doc.camera_track.frames[0]
+	var cam := Transform3D(Basis(Quaternion(row[3], row[4], row[5], row[6])), Vector3(row[0], row[1], row[2]))
+	var tx: float = tan(deg_to_rad(float(row[7])) * 0.5)
+	var ty: float = tx * depth.get_height() / depth.get_width()
+	var at := Vector2(0.05, 0.75)
+	var ray: Vector3 = cam.basis * Vector3((at.x - 0.5) * 2.0 * tx, -(at.y - 0.5) * 2.0 * ty, -1.0)
+	var hit = Plane(Vector3.UP, 0.03).intersects_ray(cam.origin, ray.normalized())
+	var near: float = doc.passes.depth.near_m
+	var far: float = doc.passes.depth.far_m
+	var want: float = 1.0 - log(cam.origin.distance_to(hit) / near) / log(far / near) if hit != null else -1.0
+	var got := depth.get_pixel(int(at.x * depth.get_width()), int(at.y * depth.get_height()))
+	_pk(hit != null and abs(got.r - want) < 0.03 and abs(got.r - got.g) < 0.01 and abs(got.r - got.b) < 0.01,
+		"profundidade: mar a %.1f m sai com cinza %.3f (calculado %.3f)" % [cam.origin.distance_to(hit) if hit != null else -1.0, got.r, want])
+	var sky := depth.get_pixel(depth.get_width() / 2, 4)
+	var deck := depth.get_pixel(depth.get_width() / 2, depth.get_height() - 4)
+	_pk(sky.r < 0.02 and deck.r > 0.5, "profundidade: céu preto (%.2f) e o píer perto da câmera claro (%.2f)" % [sky.r, deck.r])
+	# depois da exportação a cena volta ao normal
+	var mesa_mesh: MeshInstance3D = world.nodes[_ux_el("Mesa").id].get_child(0).get_child(0)
+	_pk(world.look == "beauty" and not exporting and mesa_mesh.material_override is StandardMaterial3D
+		and (mesa_mesh.material_override as StandardMaterial3D).shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED
+		and world._env.background_color.is_equal_approx(Color("#f0b27a")), "depois de exportar, a cena volta às cores normais")
+	print("PACOTE fim")
+
+
+func _package2_checks(dir: String) -> void:
+	var doc = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("direcao.json")))
+	if not doc is Dictionary:
+		print("PACOTE FALHA: direcao.json do filme de duas cenas não abre")
+		print("PACOTE fim")
+		return
+	var frames := int(doc.video.frames)
+	var second: Dictionary = doc.scenes[1] if doc.scenes.size() > 1 else {}
+	_pk(doc.scenes.size() == 2 and frames == 360 and second.get("frames", []) == [240.0, 359.0] and is_equal_approx(float(second.get("start", 0.0)), 8.0),
+		"duas cenas: a segunda vai do quadro 240 ao 359, a partir de 8 s")
+	var counts := []
+	for pass_name in ["filme", "profundidade", "mascaras"]:
+		counts.append(DirAccess.get_files_at(dir.path_join(pass_name + "_frames")).size())
+	_pk(counts == [frames, frames, frames], "duas cenas: as três passadas têm %d quadros" % frames)
+	# na segunda cena (outro take, cenário remontado) as máscaras e a profundidade continuam valendo
+	var mask := Image.load_from_file(dir.path_join("mascaras_frames/00300.png"))
+	var legend := []
+	for c in doc.cast:
+		legend.append(Color(String(c.mask_color)))
+	var flat := 0
+	var other := 0
+	for y in range(0, mask.get_height(), 2):
+		for x in range(0, mask.get_width(), 2):
+			var px := mask.get_pixel(x, y)
+			var known: bool = px.r + px.g + px.b < 0.12
+			for lc in legend:
+				if abs(px.r - lc.r) + abs(px.g - lc.g) + abs(px.b - lc.b) < 0.12:
+					known = true
+			if known:
+				flat += 1
+			else:
+				other += 1
+	_pk(float(other) / max(flat + other, 1) < 0.08, "duas cenas: as máscaras da segunda cena só têm cores da legenda (%.1f%% de mistura)" % (100.0 * other / max(flat + other, 1)))
+	var depth := Image.load_from_file(dir.path_join("profundidade_frames/00300.png"))
+	var gray := 0
+	var lit := 0
+	for y in range(0, depth.get_height(), 2):
+		for x in range(0, depth.get_width(), 2):
+			var px := depth.get_pixel(x, y)
+			if abs(px.r - px.g) < 0.02 and abs(px.r - px.b) < 0.02:
+				gray += 1
+			if px.r > 0.2:
+				lit += 1
+	var n: int = (depth.get_height() / 2) * (depth.get_width() / 2)
+	_pk(gray >= n * 0.99 and lit > n * 0.1, "duas cenas: a profundidade da segunda cena é toda cinza e tem o que mostrar")
+	_pk(world.look == "beauty" and _clips().size() == 2, "duas cenas: depois de exportar, a cena volta ao normal")
+	print("PACOTE fim")
 
 
 # ---------------------------------------------------------------- prova de gestos (desktop/CI)
@@ -3351,15 +3968,15 @@ func _ux_checks() -> void:
 	ai_panel.prompt_edit.text = "peixe azul\ncom listras"
 	ai_panel.prompt_edit.set_caret_line(1)
 	ai_panel.prompt_edit.set_caret_column(3)
-	ai_panel.move_caret(-1)
+	ai_panel.caret_bar.move(-1)
 	var cok: bool = ai_panel.prompt_edit.get_caret_column() == 2
-	ai_panel.move_caret(-3)
+	ai_panel.caret_bar.move(-3)
 	cok = cok and ai_panel.prompt_edit.get_caret_line() == 0 and ai_panel.prompt_edit.get_caret_column() == 10
-	ai_panel.move_caret(1000)
+	ai_panel.caret_bar.move(1000)
 	cok = cok and ai_panel.prompt_edit.get_caret_line() == 1 and ai_panel.prompt_edit.get_caret_column() == 11
-	ai_panel._caret_hold(-1)
+	ai_panel.caret_bar.hold(-1)
 	await get_tree().create_timer(0.7).timeout
-	ai_panel._caret_step = 0
+	ai_panel.caret_bar.release()
 	_ux(cok and ai_panel.prompt_edit.get_caret_column() < 10, "pedido à IA: os botões andam com o cursor, passam de linha e segurar repete (coluna %d)" % ai_panel.prompt_edit.get_caret_column())
 	ai_panel.prompt_edit.text = ""
 	ai_panel.hide()
@@ -3386,6 +4003,56 @@ func _ux_checks() -> void:
 	_ux(_ux_el("Barco").color == "#123456", "arquivo: Desfazer volta ao projeto que estava aberto antes")
 	DirAccess.remove_absolute(bad)
 	DirAccess.remove_absolute(copy_path)
+
+	# anotações para a IA: comentário no keyframe, ficha do elemento e legenda de direção
+	_film_seek(4.0)
+	var crab := _ux_el("Caranguejo 1")
+	_select(crab.id)
+	_open_notes()
+	_ux(notes_panel.visible and notes_panel.key_edit.visible and notes_panel.key_edit.text.contains("percebeu o barco"),
+		"anotações: abre no keyframe do caranguejo em 4 s, com o comentário que já existe")
+	notes_panel.key_edit.text = "vira de repente para o mar"
+	notes_panel.key_edit.text_changed.emit()
+	notes_panel.desc_edit.text = "caranguejo vermelho pequeno"
+	notes_panel.desc_edit.text_changed.emit()
+	notes_panel.never_edit.text = "garras gigantes\nolhos humanos"
+	notes_panel.never_edit.text_changed.emit()
+	notes_panel.hide()
+	await get_tree().process_frame
+	_history_commit()
+	var ckeys := Project.keys_for(crab.id)
+	_ux(ckeys[Anim.key_at(ckeys, 4.0)].note == "vira de repente para o mar" and Project.data.cast[crab.id].desc == "caranguejo vermelho pequeno"
+		and history.steps[history.index].label == ["HIST_NOTE", "Caranguejo 1"], "anotações: o texto fica na chave e na ficha, e entra no histórico")
+	_ux(caption_box.visible and caption_label.text.contains("vira de repente para o mar"), "legenda de direção aparece no instante do comentário")
+	_commit(crab, {"rot": Vector3(0, 170, 0)})
+	_ux(Direction.note_of(ckeys[Anim.key_at(ckeys, 4.0)]) == "vira de repente para o mar", "mexer no objeto naquele instante regrava a chave e o comentário continua")
+	_film_seek(1.0)
+	_ux(not caption_box.visible, "a legenda some fora do instante comentado")
+	var mesa_n := _ux_el("Mesa")
+	_select(mesa_n.id)
+	_film_seek(2.0)
+	_open_notes()
+	_ux(not notes_panel.key_edit.visible and notes_panel.no_key_box.visible, "anotações: sem keyframe em 2 s, o painel oferece criar")
+	notes_panel.make_key.emit()
+	_ux(Anim.key_at(Project.keys_for(mesa_n.id), 2.0) >= 0 and notes_panel.key_edit.visible, "anotações: Criar keyframe aqui abre o campo de comentário")
+	notes_panel.key_edit.text = "a mesa treme com a chegada do barco"
+	notes_panel.key_edit.text_changed.emit()
+	notes_panel.hide()
+	await get_tree().process_frame
+	_open_script()
+	_ux(script_panel.visible and script_panel.scene_edits.size() == _clips().size() and script_panel.notes_box.get_child_count() >= 3,
+		"roteiro: o painel traz um campo por cena (%d) e a lista dos comentários (%d)" % [script_panel.scene_edits.size(), script_panel.notes_box.get_child_count()])
+	script_panel.style_edit.text = "Desenho 2D de teste"
+	script_panel.style_edit.text_changed.emit()
+	script_panel.scene_edits[0].text = "abertura de teste"
+	script_panel.scene_edits[0].text_changed.emit()
+	var script_text := _copy_script()
+	_ux(script_text.contains("vira de repente para o mar") and script_text.contains("Desenho 2D de teste") and script_text.contains("garras gigantes; olhos humanos")
+		and script_text.contains("abertura de teste") and script_text.contains("a mesa treme"), "roteiro copiado traz as regras do filme, a cena, a ficha e os comentários")
+	script_panel.jump.emit(4.0)
+	_ux(not script_panel.visible and abs(_film_t() - 4.0) < 0.01, "roteiro: toque num comentário leva o cursor até ele")
+	await get_tree().process_frame
+	_history_commit()
 
 	# histórico em lista e volta ao começo
 	_fill_history_menu()

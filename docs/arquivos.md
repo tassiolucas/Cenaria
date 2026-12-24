@@ -9,7 +9,8 @@ Tudo fica na pasta de dados do app. No iPad ela aparece no app Arquivos em **No 
 | `Projetos/*.cenaria` | Cópias feitas pelo menu **Salvar cópia do projeto**. Um arquivo só, com tudo. |
 | `Projetos/Copias automaticas/auto *.json` | Cópia do projeto em uso, feita a cada abertura do app, antes de ler o projeto, e antes de abrir outro arquivo. Guarda as 20 mais recentes e não repete se nada mudou. |
 | `assets/` | Modelos `.glb` importados. |
-| `take_*.mp4`, `filme_*.mp4` | Gravações (também vão para a galeria). |
+| `Exportados/<projeto>_<data>_<hora>/` | Uma pasta por gravação: o vídeo (que também vai para a galeria), o roteiro de direção (`roteiro.md`, `direcao.json`), a câmera por quadro (`camera.txt`), os quadros de referência e, no pacote para a IA, `profundidade.mp4` e `mascaras.mp4`. Ver `direcao-ia.md`. |
+| `take_*.mp4`, `filme_*.mp4` | Gravações feitas até o build 34. |
 | `settings.cfg` | Configuração da IA, incluindo a chave da API. Ver issue #1 (mover para o Keychain). |
 
 ## Formato `.cenaria`

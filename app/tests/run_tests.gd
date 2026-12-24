@@ -259,5 +259,124 @@ func _initialize() -> void:
 	DirAccess.remove_absolute(b1)
 	DirAccess.remove_absolute(asset)
 
+	# ------------------------------------------------ anotações e roteiro de direção
+	# o comentário continua na chave quando ela é regravada (mexer no objeto não apaga o texto)
+	var nk := [{"t": 1.0, "pos": [0, 0, 0], "note": "salta"}]
+	Anim.set_key(nk, {"t": 1.0, "pos": [1, 0, 0]})
+	check(nk.size() == 1 and nk[0].note == "salta" and nk[0].pos == [1, 0, 0], "comentário continua na chave regravada")
+	Anim.set_key(nk, {"t": 1.0, "pos": [1, 0, 0], "note": ""})
+	check(nk[0].note == "", "comentário apagado de propósito fica apagado")
+
+	# enquadramento: onde uma caixa aparece no quadro
+	var fcam := Transform3D(Basis(), Vector3(0, 1, 0))   # olhando para -Z
+	var ffov := Framing.fov_for_lens(28.0)
+	check(is_equal_approx(ffov, SceneWorld.fov_for_lens(28.0)), "enquadramento usa a mesma lente das câmeras da cena")
+	var cube := AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
+	var half: float = 10.0 * tan(deg_to_rad(ffov) * 0.5)   # meia largura do quadro a 10 m
+	var fp := Framing.project(fcam, ffov, 16.0 / 9.0, Framing.corners(Framing.xform(Vector3(0, 1, -10), Vector3.ZERO), cube))
+	var wexp: float = 1.0 / (2.0 * 9.5 * tan(deg_to_rad(ffov) * 0.5))
+	check(fp.visible and fp.box.get_center().distance_to(Vector2(0.5, 0.5)) < 0.001, "cubo à frente aparece no centro do quadro")
+	check(abs(fp.box.size.x - wexp) < 0.002 and abs(fp.box.size.y - wexp * 16.0 / 9.0) < 0.004 and is_equal_approx(fp.inside, 1.0) and fp.cut.is_empty(),
+		"cubo de 1 m a 10 m ocupa a largura e a altura esperadas (%.3f x %.3f)" % [fp.box.size.x, fp.box.size.y])
+	check(abs(fp.distance - 10.0) < 0.001, "distância até a câmera")
+	fp = Framing.project(fcam, ffov, 16.0 / 9.0, Framing.corners(Framing.xform(Vector3(0, 1, 10), Vector3.ZERO), cube))
+	check(not fp.visible, "o que está atrás da câmera não está em quadro")
+	fp = Framing.project(fcam, ffov, 16.0 / 9.0, Framing.corners(Framing.xform(Vector3(-half, 1, -10), Vector3.ZERO), cube))
+	check(fp.visible and fp.cut == ["left"] and fp.inside > 0.3 and fp.inside < 0.7, "cubo na borda esquerda aparece cortado pela esquerda (%.2f dentro)" % fp.inside)
+	fp = Framing.project(fcam, ffov, 16.0 / 9.0, Framing.corners(Framing.xform(Vector3(half * 2.0, 1, -10), Vector3.ZERO), cube))
+	check(not fp.visible, "cubo além da borda direita está fora de quadro")
+	check(Framing.thirds(Vector2(0.1, 0.9)) == ["left", "bottom"] and Framing.thirds(Vector2(0.5, 0.5)) == ["center", "middle"], "terços da tela")
+	check(Framing.nearest_edge(Vector2(0.05, 0.5)) == "left" and Framing.nearest_edge(Vector2(0.6, 0.97)) == "bottom", "borda por onde sai de quadro")
+	check(Framing.shot(0.3) == "wide" and Framing.shot(0.8) == "full" and Framing.shot(2.0) == "medium" and Framing.shot(3.0) == "closeup", "plano do personagem pela altura no quadro")
+	var fch := Framing.xform(Vector3(0, 0, -5), Vector3(0, 180, 0))
+	check(Framing.facing(Transform3D(), fch) == "front" and Framing.facing(Transform3D(), Framing.xform(Vector3(0, 0, -5), Vector3.ZERO)) == "back"
+		and Framing.facing(Transform3D(), Framing.xform(Vector3(0, 0, -5), Vector3(0, 90, 0))) == "left", "personagem de frente, de costas e de perfil")
+
+	# roteiro de direção de um filme de teste: câmera avança 8 m em 8 s, a ilha sai pela esquerda, o peixe salta
+	TranslationServer.set_locale("pt")
+	check(String(TranslationServer.translate("DIR_TITLE")) != "DIR_TITLE", "textos do roteiro carregados")
+	var d_take := {"id": "t1", "activeCameraId": "cam", "duration": 8.0, "elements": [
+		{"id": "cam", "kind": "camera", "title": "Câmera A", "pos": [0, 1.5, 10], "rot": [0, 0, 0], "props": {"lens": 28.0}},
+		{"id": "boat", "kind": "object", "title": "Barco", "pos": [0, 0, -10], "rot": [0, 0, 0], "scale": [1, 1, 1]},
+		{"id": "isle", "kind": "object", "title": "Ilha", "pos": [-6, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1]},
+		{"id": "hero", "kind": "character", "title": "Raffi", "pos": [0, 0, -9], "rot": [0, 0, 0], "scale": [1, 1, 1]},
+		{"id": "fish", "kind": "object", "title": "Peixe", "pos": [3, -1, -12], "rot": [0, 0, 0], "scale": [1, 1, 1]},
+		{"id": "lamp", "kind": "light", "title": "Sol", "pos": [0, 9, 0], "rot": [0, 0, 0]},
+	], "tracks": [
+		{"elementId": "cam", "keys": [{"t": 0.0, "pos": [0, 1.5, 10], "rot": [0, 0, 0], "scale": [1, 1, 1], "lens": 28.0},
+			{"t": 8.0, "pos": [0, 1.5, 2], "rot": [0, 0, 0], "scale": [1, 1, 1], "lens": 28.0, "note": "freia perto do barco"}]},
+		{"elementId": "fish", "keys": [{"t": 6.0, "pos": [3, -1, -12], "rot": [0, 0, 0], "scale": [1, 1, 1]},
+			{"t": 6.5, "pos": [3, 1, -12], "rot": [0, 0, 0], "scale": [1, 1, 1], "note": "salta arqueando o corpo"},
+			{"t": 7.0, "pos": [3, -1, -12], "rot": [0, 0, 0], "scale": [1, 1, 1]}]},
+	]}
+	var d_project := {"name": "Filme de teste", "direction": {"style": "Desenho 2D", "never": "pessoas no píer; casas"},
+		"cast": {"boat": {"desc": "Bote de madeira", "never": "remos na água\nvela"}}}
+	var d_scenes := [{"clip": {"id": "c1", "takeId": "t1", "in": 0.0, "out": 8.0, "note": "A câmera avança pelo píer"}, "take": d_take, "start": 0.0, "boxes": {
+		"boat": AABB(Vector3(-0.7, 0, -1.5), Vector3(1.4, 0.5, 3)), "isle": AABB(Vector3(-2, 0, -2), Vector3(4, 3, 4)),
+		"hero": AABB(Vector3(-0.22, 0, -0.22), Vector3(0.44, 1.74, 0.44)), "fish": AABB(Vector3(-0.3, -0.1, -0.1), Vector3(0.6, 0.2, 0.2))}}]
+	var rdoc := Direction.build(d_project, d_scenes, {"file": "filme.mp4", "fps": 30, "frames": 240, "width": 1920, "height": 1080, "aspect": "16:9"})
+	var ds: Dictionary = rdoc.scenes[0]
+	check(rdoc.video.frames == 240 and ds.frames == [0, 239] and is_equal_approx(rdoc.video.duration, 8.0), "roteiro: duração e quadros do vídeo")
+	var d_boat: Dictionary = rdoc.cast.filter(func(c): return c.title == "Barco")[0]
+	check(d_boat.desc == "Bote de madeira" and d_boat.never == ["remos na água", "vela"] and not d_boat.animated, "roteiro: ficha do barco com descrição e nunca mostrar")
+	check(rdoc.cast.size() == 4 and rdoc.cast.filter(func(c): return c.title == "Peixe")[0].animated, "roteiro: elenco tem só o que aparece (sem câmera nem luz)")
+	check(rdoc.never_all == ["pessoas no píer", "casas", "remos na água", "vela"], "roteiro: lista negativa junta o filme e os elementos")
+	check(rdoc.project.style == "Desenho 2D" and ds.note == "A câmera avança pelo píer", "roteiro: regras do filme e descrição da cena")
+	var d_cm: Dictionary = ds.camera.moves[0]
+	check(ds.camera.moves.size() == 1 and d_cm.types == ["dolly_in"] and is_equal_approx(d_cm.forward_m, 8.0), "roteiro: a câmera avança 8 m")
+	check(Direction.camera_move_text(d_cm) == "avança 8.0 m", "roteiro: movimento da câmera em palavras (%s)" % Direction.camera_move_text(d_cm))
+	var d_isle: Dictionary = ds.elements.filter(func(e): return e.title == "Ilha")[0]
+	check(not d_isle.always and not d_isle.never_in_frame and d_isle.in_frame[0][0] == 0.0 and d_isle.exits.size() == 1 and d_isle.exits[0].side == "left"
+		and d_isle.exits[0].t > 1.5 and d_isle.exits[0].t < 5.0, "roteiro: a ilha sai de quadro pela esquerda em %s s" % str(d_isle.exits[0].t if not d_isle.exits.is_empty() else -1))
+	var d_fish: Dictionary = ds.elements.filter(func(e): return e.title == "Peixe")[0]
+	check(d_fish.moves.size() == 2 and is_equal_approx(d_fish.moves[0].up_m, 2.0) and is_equal_approx(d_fish.moves[0].from, 6.0) and is_equal_approx(d_fish.moves[1].up_m, -2.0),
+		"roteiro: o peixe sobe 2 m e desce 2 m entre os keyframes")
+	check(ds.events.size() == 2 and ds.events[0].who == "Peixe" and ds.events[0].note == "salta arqueando o corpo" and is_equal_approx(ds.events[0].t, 6.5) and ds.events[0].frame == 195
+		and ds.events[1].who == "Câmera A" and ds.events[1].frame == 239, "roteiro: comentários com tempo e quadro exatos")
+	check(ds.events[0].framing.visible and ds.events[0].framing.center[0] > 0.5, "roteiro: o comentário traz o enquadramento do peixe (à direita)")
+	check(ds.beats.size() == 2 and is_equal_approx(ds.beats[1].from, 6.5) and ds.beats[1].notes.size() == 2, "roteiro: trechos entre um comentário e o próximo")
+	var d_hero: Dictionary = ds.samples[0].items.filter(func(i): return i.el == "Raffi")[0]
+	check(d_hero.facing == "back" and d_hero.shot == "wide" and abs(d_hero.distance_m - 19.05) < 0.2, "roteiro: o personagem está de costas, em plano geral, a 19 m")
+	check(ds.samples.size() == 17 and is_equal_approx(ds.samples[1].t, 0.5) and ds.samples[-1].frame == 239, "roteiro: amostras a cada meio segundo")
+	var d_track: Array = rdoc.camera_track.frames
+	check(d_track.size() == 240 and is_equal_approx(d_track[0][2], 10.0) and d_track[239][2] > 2.0 and d_track[239][2] < 2.05 and d_track[120][2] < d_track[60][2] and is_equal_approx(d_track[0][6], 1.0), "roteiro: câmera em cada quadro do vídeo")
+	var re := Direction.camera_re10k(rdoc).strip_edges().split("\n")
+	var re0 := re[1].split(" ")
+	check(re.size() == 241 and re0.size() == 19 and re0[0] == "0" and abs(float(re0[1]) - 0.5 / tan(deg_to_rad(ffov) * 0.5)) < 0.0001
+		and abs(float(re0[14]) - 1.5) < 0.0001 and abs(float(re0[18]) - 10.0) < 0.0001 and abs(float(re0[17]) + 1.0) < 0.0001,
+		"roteiro: trilha da câmera no formato RealEstate10K")
+	var md := Direction.markdown(rdoc)
+	if OS.get_environment("CENARIA_MOSTRAR_ROTEIRO") != "":
+		print(md)
+	for needle in ["# Roteiro de direção: Filme de teste", "**Barco** (objeto, parado): Bote de madeira", "remos na água; vela", "salta arqueando o corpo",
+			"**0:06.5** (quadro 195) **Peixe:**", "Ilha sai de quadro pela esquerda", "avança 8.0 m", "de costas para a câmera", "## Lista negativa", "A câmera avança pelo píer"]:
+		check(md.contains(needle), "roteiro em texto traz: " + needle)
+	check(not md.contains("DIR_") and not md.contains("STILL_"), "roteiro em texto sem chave de tradução solta")
+	check(JSON.parse_string(JSON.stringify(rdoc)) != null, "roteiro vira JSON")
+	# cena cortada: a segunda cena começa em 3 s do take e os tempos do filme seguem a ordem das cenas
+	var d_two := [{"clip": {"id": "a", "takeId": "t1", "in": 6.0, "out": 8.0}, "take": d_take, "start": 0.0, "boxes": d_scenes[0].boxes},
+		{"clip": {"id": "b", "takeId": "t1", "in": 0.0, "out": 3.0}, "take": d_take, "start": 2.0, "boxes": d_scenes[0].boxes}]
+	var rdoc2 := Direction.build(d_project, d_two, {"file": "filme.mp4", "fps": 30, "frames": 150, "width": 1920, "height": 1080, "aspect": "16:9"})
+	check(rdoc2.scenes[0].events[0].who == "Peixe" and is_equal_approx(rdoc2.scenes[0].events[0].t, 0.5) and rdoc2.scenes[1].frames == [60, 149] and rdoc2.scenes[1].events.is_empty(),
+		"roteiro: em cena cortada o comentário cai no tempo do filme, não no do take")
+	check(is_equal_approx(rdoc2.camera_track.frames[60][2], 10.0) and abs(rdoc2.camera_track.frames[0][2] - Anim.sample(d_take.elements[0], d_take.tracks[0]["keys"], 6.0).pos.z) < 0.001, "roteiro: a câmera troca de cena no quadro certo")
+	# histórico: nomes das mudanças de texto
+	var h_a := {"id": "p", "sequence": {"clips": [{"id": "c1", "takeId": "t1", "in": 0.0, "out": 8.0}]}, "scenes": [{"takes": [d_take.duplicate(true)]}]}
+	var h_b: Dictionary = h_a.duplicate(true)
+	h_b.scenes[0].takes[0].tracks[1]["keys"][0].note = "aparece na água"
+	check(History.describe(h_a, h_b) == ["HIST_NOTE", "Peixe"], "histórico: comentário num keyframe")
+	h_b = h_a.duplicate(true)
+	h_b.scenes[0].takes[0].tracks[1]["keys"][0].pos = [9, 9, 9]
+	check(History.describe(h_a, h_b) == ["HIST_ANIM", "Peixe"], "histórico: mexer no keyframe continua sendo keyframe")
+	h_b = h_a.duplicate(true)
+	h_b.sequence.clips[0].note = "abertura"
+	check(History.describe(h_a, h_b) == ["HIST_SCENE_NOTE", ""], "histórico: descrição da cena")
+	h_b = h_a.duplicate(true)
+	h_b.cast = {"boat": {"desc": "bote"}}
+	check(History.describe(h_a, h_b) == ["HIST_NOTE", "Barco"], "histórico: ficha do elemento")
+	h_b = h_a.duplicate(true)
+	h_b.direction = {"style": "2D"}
+	check(History.describe(h_a, h_b) == ["HIST_DIRECTION", ""], "histórico: regras do filme")
+
 	print("%d falha(s)" % failures)
 	quit(1 if failures > 0 else 0)

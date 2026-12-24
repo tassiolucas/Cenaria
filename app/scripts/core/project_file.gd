@@ -21,6 +21,26 @@ static func safe_name(name: String) -> String:
 	return out if out != "" else "Projeto"
 
 
+## Nome só com letras sem acento, números e hífens: para pastas e arquivos que outros programas leem.
+static func slug(name: String) -> String:
+	var plain := {"á": "a", "à": "a", "â": "a", "ã": "a", "ä": "a", "é": "e", "è": "e", "ê": "e", "ë": "e", "í": "i", "ì": "i", "î": "i", "ï": "i",
+		"ó": "o", "ò": "o", "ô": "o", "õ": "o", "ö": "o", "ú": "u", "ù": "u", "û": "u", "ü": "u", "ç": "c", "ñ": "n"}
+	var out := ""
+	for ch in name.strip_edges().to_lower():
+		var c: String = plain.get(ch, ch)
+		if (c >= "a" and c <= "z") or (c >= "0" and c <= "9"):
+			out += c
+		elif out != "" and not out.ends_with("-"):
+			out += "-"
+	out = out.left(40).trim_suffix("-")
+	return out if out != "" else "projeto"
+
+
+static func stamp_compact() -> String:
+	var d := Time.get_datetime_dict_from_system()
+	return "%04d-%02d-%02d_%02dh%02dm%02d" % [d.year, d.month, d.day, d.hour, d.minute, d.second]
+
+
 static func stamp() -> String:
 	var d := Time.get_datetime_dict_from_system()
 	return "%04d-%02d-%02d %02dh%02d" % [d.year, d.month, d.day, d.hour, d.minute]

@@ -113,6 +113,9 @@ jobs:
           "$GODOT" --headless --path app --export-release "iOS" ../build/ios/Cenaria.xcodeproj 2>&1 | tee -a logs/20-export.log
           ls -la build/ios | tee -a logs/20-export.log
           test -d build/ios/Cenaria.xcodeproj
+          # a pasta do app aparece no app Arquivos? (as duas chaves precisam estar no Info.plist)
+          echo "Info.plist, acesso pelo app Arquivos:" | tee -a logs/20-export.log
+          grep -A1 "UIFileSharingEnabled\|LSSupportsOpeningDocumentsInPlace" build/ios/Cenaria/Cenaria-Info.plist | tee -a logs/20-export.log || echo "chaves AUSENTES" | tee -a logs/20-export.log
 
       - name: Certificado e perfil de distribuição (criados pela API na primeira vez)
         env:

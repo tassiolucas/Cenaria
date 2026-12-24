@@ -18,6 +18,36 @@ const DEFAULT_SKY := "#1e2127"
 ## O monitor da câmera não desenha essa camada, então nada disso aparece no que a câmera vê.
 const GIZMO_LAYER := 2
 
+## Passadas de guia para a IA de vídeo. "beauty" é a cena normal.
+## "depth": cinza pela distância até a câmera, branco = perto, escala logarítmica entre near e far.
+## "mask": uma cor chapada por elemento, preto = fundo.
+const DEPTH_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled;
+uniform float near_m = 0.5;
+uniform float far_m = 100.0;
+uniform float probe = -1.0;      // de 0 a 1: pinta tudo com este cinza, para medir como a tela trata a cor
+uniform bool to_linear = false;  // a tela converte de linear para sRGB depois: desfaz aqui, para o cinza sair exato
+void fragment() {
+	float z = max(length(VERTEX), near_m);
+	float v = 1.0 - clamp(log(z / near_m) / log(far_m / near_m), 0.0, 1.0);
+	if (probe >= 0.0) {
+		v = probe;
+	}
+	vec3 c = vec3(v);
+	if (to_linear) {
+		c = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, v));
+	}
+	ALBEDO = c;
+}
+"""
+var look := "beauty"
+var _look_opts := {}
+var _look_saved := {}      # GeometryInstance3D -> material que estava antes da passada
+var _look_sky = null       # cor do céu da cena, enquanto a passada deixa o fundo preto
+var _depth_mat: ShaderMaterial
+var _floor: MeshInstance3D
+
 
 func _ready() -> void:
 	_build_stage()
@@ -48,6 +78,7 @@ func _build_stage() -> void:
 	floor_mesh.mesh = plane
 	floor_mesh.material_override = mat(Color("#2f333a"))
 	add_child(floor_mesh)
+	_floor = floor_mesh
 	# grade de 1 m para dar noção de escala
 	var grid := MeshInstance3D.new()
 	var im := ImmediateMesh.new()
@@ -93,9 +124,15 @@ func build(take: Dictionary) -> void:
 	nodes.clear()
 	cams.clear()
 	gizmos = gizmos.filter(func(g): return g.name == "Grade")
-	_env.background_color = Color.from_string(String(take.get("sky", DEFAULT_SKY)), Color(DEFAULT_SKY))
+	var sky := Color.from_string(String(take.get("sky", DEFAULT_SKY)), Color(DEFAULT_SKY))
+	if look == "beauty":
+		_env.background_color = sky
+	else:
+		_look_sky = sky   # numa passada de guia o fundo continua preto; o céu volta no fim
 	for el in take.get("elements", []):
 		_create(el)
+	if look != "beauty":
+		_apply_look()
 
 
 func _create(el: Dictionary) -> void:
@@ -348,6 +385,86 @@ func show_selection(element_id: String) -> void:
 		im.surface_add_vertex(c[e[0]])
 		im.surface_add_vertex(c[e[1]])
 	im.surface_end()
+
+
+## Caixa do elemento no espaço dele mesmo: o tamanho que ele tem, sem a posição, a rotação e a
+## escala que os keyframes dão. Com ela dá para saber onde o elemento aparece em qualquer instante.
+func local_aabb(element_id: String) -> AABB:
+	var n: Node3D = nodes.get(element_id)
+	if n == null:
+		return AABB()
+	var inv := n.global_transform.affine_inverse()
+	var box := AABB()
+	var first := true
+	var stack: Array = [n]
+	while not stack.is_empty():
+		var cur = stack.pop_back()
+		if cur is VisualInstance3D and not cur is Light3D:
+			var b: AABB = (inv * cur.global_transform) * cur.get_aabb()
+			box = b if first else box.merge(b)
+			first = false
+		stack.append_array(cur.get_children())
+	return box if not first else AABB(Vector3.ONE * -0.15, Vector3.ONE * 0.3)
+
+
+## Troca a aparência de tudo para uma passada de guia, ou volta ao normal com "beauty".
+## opts: para "depth", {"near", "far"} em metros, "to_linear" e "probe" (ver o shader);
+## para "mask", {"colors": {id do elemento: Color}}.
+func set_look(mode: String, opts := {}) -> void:
+	for gi in _look_saved:
+		if is_instance_valid(gi):
+			gi.material_override = _look_saved[gi]
+	_look_saved.clear()
+	if _look_sky != null:
+		_env.background_color = _look_sky
+		_look_sky = null
+	look = mode
+	_look_opts = opts
+	if mode != "beauty":
+		_look_sky = _env.background_color
+		_apply_look()
+
+
+func _apply_look() -> void:
+	_env.background_color = Color.BLACK
+	for gi in _look_saved.keys():
+		if not is_instance_valid(gi):
+			_look_saved.erase(gi)
+	if _depth_mat == null:
+		var sh := Shader.new()
+		sh.code = DEPTH_SHADER
+		_depth_mat = ShaderMaterial.new()
+		_depth_mat.shader = sh
+	_depth_mat.set_shader_parameter("near_m", float(_look_opts.get("near", 0.5)))
+	_depth_mat.set_shader_parameter("far_m", float(_look_opts.get("far", 100.0)))
+	_depth_mat.set_shader_parameter("probe", float(_look_opts.get("probe", -1.0)))
+	_depth_mat.set_shader_parameter("to_linear", bool(_look_opts.get("to_linear", false)))
+	var colors: Dictionary = _look_opts.get("colors", {})
+	_override(_floor, _depth_mat if look == "depth" else _flat(Color.BLACK))
+	for id in nodes:
+		if cams.has(id) or nodes[id].has_node("Light"):
+			continue   # câmeras e luzes são auxiliares: já ficam escondidas na gravação
+		var m: Material = _depth_mat if look == "depth" else _flat(colors.get(id, Color.BLACK))
+		var stack: Array = [nodes[id]]
+		while not stack.is_empty():
+			var cur = stack.pop_back()
+			if cur is GeometryInstance3D:
+				_override(cur, m)
+			stack.append_array(cur.get_children())
+
+
+func _override(gi: GeometryInstance3D, m: Material) -> void:
+	if not _look_saved.has(gi):
+		_look_saved[gi] = gi.material_override
+	gi.material_override = m
+
+
+static func _flat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = c
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
 
 
 static func world_aabb(n: Node3D) -> AABB:
