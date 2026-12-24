@@ -1,0 +1,141 @@
+class_name ProjectFile
+extends RefCounted
+## Arquivo de projeto do Cenaria (.cenaria): um só arquivo, que pode ser copiado para qualquer pasta.
+## Por dentro é um zip com project.json e, em assets/, os modelos .glb que o projeto usa.
+## Também cuida das cópias automáticas do projeto em uso, feitas a cada abertura do app.
+
+const EXT := "cenaria"
+const DIR := "user://Projetos"
+const BACKUP_DIR := "user://Projetos/Copias automaticas"
+const ASSET_DIR := "user://assets"
+const ASSET_EXT := ["glb", "gltf"]
+const KEEP_BACKUPS := 20
+
+
+## Nome de arquivo seguro a partir do nome do projeto.
+static func safe_name(name: String) -> String:
+	var out := ""
+	for ch in name.strip_edges():
+		out += "-" if ch in "/\\:*?\"<>|\n\r\t" else ch
+	out = out.strip_edges().trim_prefix(".").left(60)
+	return out if out != "" else "Projeto"
+
+
+static func stamp() -> String:
+	var d := Time.get_datetime_dict_from_system()
+	return "%04d-%02d-%02d %02dh%02d" % [d.year, d.month, d.day, d.hour, d.minute]
+
+
+## Modelos importados que o projeto referencia (caminhos em user://assets).
+static func asset_paths(data: Dictionary) -> Array:
+	var out := []
+	for s in data.get("scenes", []):
+		for t in s.get("takes", []):
+			for el in t.get("elements", []):
+				var p := String(el.get("props", {}).get("path", ""))
+				if p.begins_with(ASSET_DIR + "/") and not out.has(p):
+					out.append(p)
+	return out
+
+
+## Grava o projeto num arquivo .cenaria. Devolve "" ou o erro.
+static func pack(data: Dictionary, path: String) -> String:
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var zip := ZIPPacker.new()
+	if zip.open(path) != OK:
+		return "não consegui criar o arquivo"
+	zip.start_file("project.json")
+	zip.write_file(JSON.stringify(data, "  ").to_utf8_buffer())
+	zip.close_file()
+	for p in asset_paths(data):
+		if FileAccess.file_exists(p):
+			zip.start_file("assets/" + p.get_file())
+			zip.write_file(FileAccess.get_file_as_bytes(p))
+			zip.close_file()
+	zip.close()
+	return ""
+
+
+## Lê um .cenaria (ou um .json de projeto). Devolve {"error", "json"}; os modelos que vierem
+## dentro do arquivo e ainda não existirem no aparelho são copiados para user://assets.
+## Valida na entrada: só aceita nomes de arquivo simples e extensões de modelo conhecidas.
+static func unpack(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {"error": "arquivo não encontrado", "json": ""}
+	if path.get_extension().to_lower() == "json":
+		return {"error": "", "json": FileAccess.get_file_as_string(path)}
+	var zip := ZIPReader.new()
+	if zip.open(path) != OK:
+		return {"error": "não é um arquivo de projeto do Cenaria", "json": ""}
+	var files := zip.get_files()
+	if not files.has("project.json"):
+		zip.close()
+		return {"error": "arquivo de projeto sem project.json", "json": ""}
+	var text := zip.read_file("project.json").get_string_from_utf8()
+	DirAccess.make_dir_recursive_absolute(ASSET_DIR)
+	for f in files:
+		var name := String(f).get_file()
+		if not String(f).begins_with("assets/") or String(f) != "assets/" + name or name.begins_with("."):
+			continue
+		if not name.get_extension().to_lower() in ASSET_EXT:
+			continue
+		var dest := ASSET_DIR + "/" + name
+		if not FileAccess.file_exists(dest):
+			var out := FileAccess.open(dest, FileAccess.WRITE)
+			if out != null:
+				out.store_buffer(zip.read_file(f))
+				out.close()
+	zip.close()
+	return {"error": "", "json": text}
+
+
+## Cópia automática do arquivo de trabalho, byte a byte (vale mesmo se o app não conseguir ler o projeto).
+## Não repete se nada mudou desde a última; guarda as mais recentes. Devolve o caminho da cópia.
+static func backup(working_path: String) -> String:
+	if not FileAccess.file_exists(working_path):
+		return ""
+	var text := FileAccess.get_file_as_string(working_path)
+	if text.strip_edges() == "":
+		return ""
+	DirAccess.make_dir_recursive_absolute(BACKUP_DIR)
+	var old := _files(BACKUP_DIR, ["json"])
+	if not old.is_empty() and FileAccess.get_file_as_string(old[0].path) == text:
+		return old[0].path
+	# nunca grava por cima de uma cópia que já existe
+	var dest := "%s/auto %s.json" % [BACKUP_DIR, stamp()]
+	var n := 2
+	while FileAccess.file_exists(dest):
+		dest = "%s/auto %s (%d).json" % [BACKUP_DIR, stamp(), n]
+		n += 1
+	var f := FileAccess.open(dest, FileAccess.WRITE)
+	if f == null:
+		return ""
+	f.store_string(text)
+	f.close()
+	old = _files(BACKUP_DIR, ["json"])
+	for i in range(KEEP_BACKUPS, old.size()):
+		DirAccess.remove_absolute(old[i].path)
+	return dest
+
+
+## Projetos salvos e cópias automáticas, do mais novo para o mais antigo: {path, name, modified, auto}.
+static func list() -> Array:
+	var out := _files(DIR, [EXT, "json"])
+	for b in _files(BACKUP_DIR, ["json"]):
+		b.auto = true
+		out.append(b)
+	out.sort_custom(func(a, b): return a.modified > b.modified)
+	return out
+
+
+static func _files(dir: String, exts: Array) -> Array:
+	var out := []
+	var d := DirAccess.open(dir)
+	if d == null:
+		return out
+	for name in d.get_files():
+		if name.get_extension().to_lower() in exts and not name.begins_with("."):
+			var p := dir + "/" + name
+			out.append({"path": p, "name": name.get_basename(), "modified": FileAccess.get_modified_time(p), "auto": false})
+	out.sort_custom(func(a, b): return a.modified > b.modified if a.modified != b.modified else a.name > b.name)
+	return out

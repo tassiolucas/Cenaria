@@ -42,6 +42,8 @@ var provider_select: OptionButton
 var token_edit: LineEdit
 var model_edit: LineEdit
 var prompt_edit: TextEdit
+var _caret_step := 0
+var _caret_timer: Timer
 var go_button: Button
 var status: Label
 var busy := false
@@ -72,6 +74,31 @@ func _init() -> void:
 	prompt_edit.custom_minimum_size = Vector2(0, 110)
 	prompt_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	v.add_child(prompt_edit)
+	# mover o cursor pelo texto: no iPad as setas do teclado físico não chegam ao campo
+	var carets := HBoxContainer.new()
+	carets.add_theme_constant_override("separation", 8)
+	var hint := Label.new()
+	hint.text = tr("AI_CARET")
+	hint.add_theme_color_override("font_color", Color("#9aa5b1"))
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	carets.add_child(hint)
+	for step in [[-1000, "caret_l", true], [-1, "caret_l", false], [1, "caret_r", false], [1000, "caret_r", true]]:
+		var cb := Button.new()
+		cb.icon = Icons.tex(step[1])
+		cb.text = "|" if step[2] else ""
+		cb.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT if step[0] > 0 and step[2] else HORIZONTAL_ALIGNMENT_LEFT
+		if not step[2]:
+			cb.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cb.add_theme_constant_override("icon_max_width", 20)
+		cb.custom_minimum_size = Vector2(56, 44)
+		cb.focus_mode = Control.FOCUS_NONE   # o teclado continua aberto e o campo continua com o foco
+		cb.button_down.connect(_caret_hold.bind(step[0]))
+		cb.button_up.connect(func(): _caret_step = 0)
+		carets.add_child(cb)
+	v.add_child(carets)
+	_caret_timer = Timer.new()
+	_caret_timer.timeout.connect(_caret_tick)
+	add_child(_caret_timer)
 	go_button = Button.new()
 	go_button.text = tr("AI_GENERATE")
 	go_button.icon = Icons.tex("sparkle", Icons.YELLOW)
@@ -336,3 +363,55 @@ func _run(provider: String) -> String:
 			return ""
 		status.text = tr("AI_STEP_BLENDER") if st.get("step", "") == "blender" else tr("AI_STEP_MODEL")
 	return tr("AI_TIMEOUT")
+
+
+# ---------------------------------------------------------------- cursor do texto
+
+## Anda com o cursor do pedido: `step` caracteres (negativo volta). Passa de uma linha para a outra.
+func move_caret(step: int) -> void:
+	var line := prompt_edit.get_caret_line()
+	var col := prompt_edit.get_caret_column()
+	var n: int = abs(step)
+	while n > 0:
+		var length := prompt_edit.get_line(line).length()
+		if step < 0:
+			if col > 0:
+				var d: int = min(n, col)
+				col -= d
+				n -= d
+			elif line > 0:
+				line -= 1
+				col = prompt_edit.get_line(line).length()
+				n -= 1
+			else:
+				break
+		else:
+			if col < length:
+				var d: int = min(n, length - col)
+				col += d
+				n -= d
+			elif line < prompt_edit.get_line_count() - 1:
+				line += 1
+				col = 0
+				n -= 1
+			else:
+				break
+	prompt_edit.deselect()
+	prompt_edit.set_caret_line(line)
+	prompt_edit.set_caret_column(col)
+	if not prompt_edit.has_focus():
+		prompt_edit.grab_focus()
+
+
+func _caret_hold(step: int) -> void:
+	_caret_step = step
+	move_caret(step)
+	_caret_timer.start(0.4)   # segurar repete
+
+
+func _caret_tick() -> void:
+	if _caret_step == 0:
+		_caret_timer.stop()
+		return
+	move_caret(_caret_step)
+	_caret_timer.start(0.06)

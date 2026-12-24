@@ -85,3 +85,14 @@ static func key_at(keys: Array, t: float) -> int:
 		if abs(float(keys[i].t) - t) < SAME_TIME:
 			return i
 	return -1
+
+
+## Novo tempo de `t` quando o trecho [a, b] de um take passa a terminar em `nb` (a cena encurta
+## ou estica e os keyframes acompanham): antes de `a` nada muda, dentro do trecho o tempo é
+## comprimido ou esticado na mesma proporção, e o que vem depois de `b` só desloca.
+static func retime(t: float, a: float, b: float, nb: float) -> float:
+	if t <= a:
+		return t
+	if t <= b + 0.0001:
+		return a + (t - a) * (nb - a) / max(b - a, 0.0001)
+	return t + (nb - b)

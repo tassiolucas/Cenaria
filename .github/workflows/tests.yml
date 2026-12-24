@@ -24,7 +24,7 @@ jobs:
           grep "UX " gestos.log
           if grep -q "UX FALHA" gestos.log; then exit 1; fi
           grep -q "UX fim" gestos.log
-          test "$(grep -c 'UX ok' gestos.log)" -ge 28
+          test "$(grep -c 'UX ok' gestos.log)" -ge 41
       - name: Prova de gravação (desktop, sequência de PNG)
         run: |
           xvfb-run -a -s "-screen 0 1400x1100x24" godot --path app --rendering-driver opengl3 --rendering-method gl_compatibility -- --record-test

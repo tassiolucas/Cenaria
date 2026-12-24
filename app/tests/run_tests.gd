@@ -171,5 +171,93 @@ func _initialize() -> void:
 	rig.apply_lens()
 	check(abs(rig.camera.fov - 27.95) < 0.2, "lente 50 mm em Super 35 ≈ 28° horizontal")
 
+	# cena mais curta ou mais longa: os tempos dos keyframes acompanham
+	check(is_equal_approx(Anim.retime(1.0, 2.0, 8.0, 5.0), 1.0), "retime: antes da cena nada muda")
+	check(is_equal_approx(Anim.retime(5.0, 2.0, 8.0, 5.0), 3.5), "retime: dentro da cena comprime na proporção")
+	check(is_equal_approx(Anim.retime(8.0, 2.0, 8.0, 5.0), 5.0), "retime: o fim da cena vai para o novo fim")
+	check(is_equal_approx(Anim.retime(9.5, 2.0, 8.0, 5.0), 6.5), "retime: depois da cena só desloca")
+	check(is_equal_approx(Anim.retime(4.0, 0.0, 8.0, 16.0), 8.0), "retime: esticar dobra o tempo")
+
+	# zoom em direção a um ponto
+	var oz := OrbitCam.new()
+	oz.distance = 30.0
+	var target := Vector3(6, 0, -4)
+	var eye0 := oz.xform().origin
+	oz.zoom_at(0.5, target)
+	var eye1 := oz.xform().origin
+	check(is_equal_approx(oz.distance, 15.0) and (eye1 - target).is_equal_approx((eye0 - target) * 0.5), "zoom_at: a vista anda em linha reta até o ponto")
+	oz.distance = OrbitCam.MIN_DISTANCE
+	var eye2 := oz.xform().origin
+	oz.zoom_at(0.5, target)
+	check(oz.xform().origin.distance_to(target) < eye2.distance_to(target) - 0.5, "zoom_at: colado no pivô, aproximar continua andando")
+	oz.zoom(100000.0)
+	check(is_equal_approx(oz.distance, OrbitCam.MAX_DISTANCE) and OrbitCam.MAX_DISTANCE >= 400.0, "zoom: afasta até 400 m")
+
+	# arquivo de projeto .cenaria
+	var pj = load("res://scripts/core/project_state.gd").new()
+	var tmp := "user://teste_arquivo"
+	DirAccess.make_dir_recursive_absolute(tmp)
+	DirAccess.make_dir_recursive_absolute(ProjectFile.ASSET_DIR)
+	var asset := ProjectFile.ASSET_DIR + "/teste_modelo.glb"
+	var af := FileAccess.open(asset, FileAccess.WRITE)
+	af.store_buffer(PackedByteArray([1, 2, 3, 4, 5]))
+	af.close()
+	pj.new_project("Píer: teste/1")
+	pj.add_element({"kind": "object", "shape": "glb", "title": "Modelo", "props": {"path": asset, "node": "x"}})
+	check(ProjectFile.asset_paths(pj.data) == [asset], "arquivo: acha os modelos que o projeto usa")
+	check(ProjectFile.safe_name("Píer: teste/1") == "Píer- teste-1" and ProjectFile.safe_name("  ") == "Projeto", "arquivo: nome de arquivo seguro")
+	var pf := tmp + "/a.cenaria"
+	check(ProjectFile.pack(pj.data, pf) == "" and FileAccess.file_exists(pf), "arquivo: grava o .cenaria")
+	var saved_json: String = pj.to_json()
+	DirAccess.remove_absolute(asset)
+	var un := ProjectFile.unpack(pf)
+	check(un.error == "" and JSON.parse_string(un.json) == JSON.parse_string(saved_json), "arquivo: o projeto volta igual")
+	check(FileAccess.get_file_as_bytes(asset) == PackedByteArray([1, 2, 3, 4, 5]), "arquivo: o modelo importado volta junto")
+	pj.new_project("Outro")
+	check(pj.load_json(un.json) == "" and pj.data.name == "Píer: teste/1", "arquivo: o projeto lido abre")
+	# entrada hostil: caminho para fora da pasta e tipo de arquivo que não é modelo
+	var zp := ZIPPacker.new()
+	zp.open(tmp + "/ruim.cenaria")
+	zp.start_file("project.json")
+	zp.write_file(saved_json.to_utf8_buffer())
+	zp.close_file()
+	for name in ["assets/../fora.glb", "assets/sub/dentro.glb", "assets/script.gd", "fora2.glb"]:
+		zp.start_file(name)
+		zp.write_file(PackedByteArray([9]))
+		zp.close_file()
+	zp.close()
+	check(ProjectFile.unpack(tmp + "/ruim.cenaria").error == "", "arquivo: lê o projeto mesmo com entradas estranhas")
+	check(not FileAccess.file_exists("user://fora.glb") and not FileAccess.file_exists(ProjectFile.ASSET_DIR + "/dentro.glb")
+		and not FileAccess.file_exists(ProjectFile.ASSET_DIR + "/script.gd") and not FileAccess.file_exists(ProjectFile.ASSET_DIR + "/fora.glb")
+		and not FileAccess.file_exists(ProjectFile.ASSET_DIR + "/fora2.glb"), "arquivo: ignora caminhos para fora e tipos que não são modelo")
+	var junk := FileAccess.open(tmp + "/lixo.cenaria", FileAccess.WRITE)
+	junk.store_string("nada")
+	junk.close()
+	check(ProjectFile.unpack(tmp + "/lixo.cenaria").error != "", "arquivo: recusa o que não é projeto")
+	check(pj.load_json('{"schemaVersion": %d, "scenes": [{"id": "a", "takes": []}]}' % pj.SCHEMA_VERSION) != "" and pj.data.name == "Píer: teste/1", "arquivo: projeto com cena vazia é recusado e o aberto não muda")
+	# cópia automática do arquivo de trabalho
+	DirAccess.make_dir_recursive_absolute(ProjectFile.BACKUP_DIR)
+	for old in DirAccess.get_files_at(ProjectFile.BACKUP_DIR):
+		DirAccess.remove_absolute(ProjectFile.BACKUP_DIR + "/" + old)
+	var work := tmp + "/atual.json"
+	var wf := FileAccess.open(work, FileAccess.WRITE)
+	wf.store_string("{ projeto pela metade")
+	wf.close()
+	var b1 := ProjectFile.backup(work)
+	check(b1 != "" and FileAccess.get_file_as_string(b1) == "{ projeto pela metade", "cópia automática: guarda o arquivo como está, mesmo ilegível")
+	check(ProjectFile.backup(work) == b1 and DirAccess.get_files_at(ProjectFile.BACKUP_DIR).size() == 1, "cópia automática: não repete se nada mudou")
+	check(FileAccess.get_file_as_string(work) == "{ projeto pela metade", "cópia automática: não toca no arquivo de trabalho")
+	check(ProjectFile.backup(tmp + "/nao_existe.json") == "", "cópia automática: sem arquivo, não faz nada")
+	wf = FileAccess.open(work, FileAccess.WRITE)
+	wf.store_string("{ outra versão")
+	wf.close()
+	var b2 := ProjectFile.backup(work)
+	check(b2 != b1 and FileAccess.get_file_as_string(b1) == "{ projeto pela metade" and FileAccess.get_file_as_string(b2) == "{ outra versão", "cópia automática: no mesmo minuto, a nova não apaga a anterior")
+	DirAccess.remove_absolute(b2)
+	for f in ["a.cenaria", "ruim.cenaria", "lixo.cenaria", "atual.json"]:
+		DirAccess.remove_absolute(tmp + "/" + f)
+	DirAccess.remove_absolute(b1)
+	DirAccess.remove_absolute(asset)
+
 	print("%d falha(s)" % failures)
 	quit(1 if failures > 0 else 0)

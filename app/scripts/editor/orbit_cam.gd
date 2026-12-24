@@ -34,8 +34,26 @@ func pan(dx: float, dy: float) -> void:
 	pivot += (-b.x * dx + b.y * dy) * k
 
 
+const MIN_DISTANCE := 0.3
+const MAX_DISTANCE := 400.0
+
+
 func zoom(factor: float) -> void:
-	distance = clamp(distance * factor, 0.3, 80.0)
+	distance = clamp(distance * factor, MIN_DISTANCE, MAX_DISTANCE)
+
+
+## Zoom em direção a um ponto do mundo (o que está sob os dedos), como num mapa: aproximar leva
+## a vista até lá, em vez de só chegar perto do pivô. É o que permite andar por cenas grandes.
+func zoom_at(factor: float, point: Vector3) -> void:
+	var d: float = clamp(distance * factor, MIN_DISTANCE, MAX_DISTANCE)
+	if is_equal_approx(d, distance) and factor < 1.0:
+		# já está colado no pivô: continua andando em direção ao ponto, em vez de travar
+		var eye := xform().origin
+		var to := point - eye
+		pivot += to.normalized() * (1.0 - factor) * max(to.length(), 1.0)
+		return
+	pivot = point + (pivot - point) * (d / distance)
+	distance = d
 
 
 ## Andar para frente/trás sem mudar o pivô de rotação relativo (estilo dolly).

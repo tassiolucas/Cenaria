@@ -25,14 +25,14 @@ func reset(data: Dictionary, ctx: Dictionary = {}) -> void:
 
 ## Registra o estado atual se ele mudou desde o passo em que estamos. Devolve true se criou um passo.
 ## Uma mudança nova descarta o que estava para refazer.
-func commit(data: Dictionary, ctx: Dictionary = {}) -> bool:
+func commit(data: Dictionary, ctx: Dictionary = {}, named: Array = []) -> bool:
 	if index < 0:
 		reset(data, ctx)
 		return false
 	var sig := signature(data)
 	if steps[index].sig == sig:
 		return false
-	var label := describe(steps[index].data, data)
+	var label: Array = named if not named.is_empty() else describe(steps[index].data, data)
 	steps.resize(index + 1)
 	steps.append({"data": data.duplicate(true), "sig": sig, "label": label, "ctx": ctx})
 	if steps.size() > MAX_STEPS:

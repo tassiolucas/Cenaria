@@ -55,6 +55,13 @@ var tl_press_x := 0.0
 var tl_press_clip := -1
 var tl_drop := -1
 var tl_trim0 := {}
+var tl_retime0 := {}
+var nav_pan := false
+var nav_zoom_dir := 0
+var pan_button: Button
+var project_panel: PopupPanel
+var load_error := ""
+var project_list: VBoxContainer
 var tl_pps := 0.0             # pixels por segundo (0 = ajustar para o filme caber)
 var tl_auto_fit := true      # o filme inteiro fica à vista até o usuário dar zoom por conta própria
 var tl_scroll := 0.0
@@ -152,14 +159,25 @@ func _ready() -> void:
 	add_child(hist_timer)
 
 	var args := OS.get_cmdline_user_args()
-	if "--record-test" in args or ("--shot" in args and not "raffi" in args):
+	# "saved" nos prints: abre como o app abre no aparelho, pelo projeto salvo
+	if "--record-test" in args or ("--shot" in args and not "raffi" in args and not "saved" in args):
 		load_demo()
-	elif "raffi" in args or Project.load_from(SAVE_PATH) != "":
-		# primeira vez (sem projeto salvo): abre a cena do Raffi no píer
+	elif "raffi" in args:
 		SampleRaffi.build()
+	else:
+		# antes de qualquer coisa, guarda uma cópia do projeto como está no aparelho
+		var copied := ProjectFile.backup(SAVE_PATH)
+		var err := Project.load_from(SAVE_PATH)
+		if err != "":
+			# primeira vez (sem projeto salvo): abre a cena do Raffi no píer
+			SampleRaffi.build()
+			if FileAccess.file_exists(SAVE_PATH):
+				load_error = tr("LOAD_FAILED") % copied.get_file()
 	_rebuild_all()
 	history.reset(Project.data, _history_ctx())
 	_refresh_history_buttons()
+	if load_error != "":
+		_toast.call_deferred(load_error)
 	if "--record-test" in args:
 		_start_recording.call_deferred()
 	var shot := args.find("--shot")
@@ -303,6 +321,8 @@ func _build_top_bar() -> Control:
 	pm.add_item(tr("MENU_DEMO"), 1)
 	pm.add_separator()
 	pm.add_item(tr("MENU_SAVE"), 2)
+	pm.add_item(tr("MENU_SAVE_COPY"), 6)
+	pm.add_item(tr("MENU_OPEN"), 7)
 	pm.add_separator()
 	pm.add_check_item(tr("MENU_MONITOR"), 4)
 	pm.set_item_checked(pm.get_item_index(4), pip_enabled)
@@ -432,7 +452,7 @@ func _build_viewport() -> Control:
 	sub_viewport.add_child(world)
 	editor_camera = Camera3D.new()
 	editor_camera.fov = 55
-	editor_camera.far = 200
+	editor_camera.far = 2000
 	world.add_child(editor_camera)
 	editor_camera.current = true
 
@@ -468,6 +488,15 @@ func _build_viewport() -> Control:
 	corner_box = HBoxContainer.new()
 	corner_box.add_theme_constant_override("separation", 8)
 	_pin_bottom_right(corner_box)
+	# navegação sem pinça: serve para um dedo só e para o ponteiro do trackpad
+	pan_button = _ibtn("hand", "", func(): nav_pan = pan_button.button_pressed; _update_hint(), true)
+	pan_button.tooltip_text = tr("NAV_PAN")
+	corner_box.add_child(pan_button)
+	for z in [["zoom_out", 1], ["zoom_in", -1]]:
+		var zb := _ibtn(z[0], "", func(): pass)
+		zb.button_down.connect(func(): nav_zoom_dir = z[1])
+		zb.button_up.connect(func(): nav_zoom_dir = 0)
+		corner_box.add_child(zb)
 	frame_button = _ibtn("target", tr("FRAME"), func(): _frame(selected_id))
 	corner_box.add_child(frame_button)
 	camera_here_button = _ibtn("pin", tr("CAMERA_HERE"), _camera_here)
@@ -856,7 +885,7 @@ func _open_help() -> void:
 		head.add_child(title)
 		head.add_child(_ibtn("close", "", func(): help_panel.hide()))
 		v.add_child(head)
-		for key in ["HELP_VIEW", "HELP_SELECT", "HELP_CAMERA", "HELP_UNDO", "HELP_TIMELINE", "HELP_LIST"]:
+		for key in ["HELP_VIEW", "HELP_SELECT", "HELP_CAMERA", "HELP_UNDO", "HELP_TIMELINE", "HELP_LIST", "HELP_FILES"]:
 			var l := Label.new()
 			l.text = tr(key)
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -870,8 +899,7 @@ func _open_help() -> void:
 func _on_main_menu(id: int) -> void:
 	match id:
 		2:
-			DirAccess.make_dir_recursive_absolute(SAVE_PATH.get_base_dir())
-			_toast(tr("SAVED") if Project.save_to(SAVE_PATH) == OK else tr("SAVE_FAILED"))
+			_toast(tr("SAVED") if _save_now() else tr("SAVE_FAILED"))
 			return
 		4:
 			pip_enabled = not pip_enabled
@@ -880,6 +908,12 @@ func _on_main_menu(id: int) -> void:
 			return
 		5:
 			_open_help()
+			return
+		6:
+			_save_copy()
+			return
+		7:
+			_open_projects()
 			return
 		0:
 			Project.new_project(tr("UNTITLED"))
@@ -891,14 +925,107 @@ func _on_main_menu(id: int) -> void:
 			load_demo()
 		3:
 			SampleRaffi.build()
-	# trocou de projeto: dá para voltar ao anterior com Desfazer
+	_project_swapped()
+
+
+## Trocou de projeto: dá para voltar ao anterior com Desfazer.
+func _project_swapped() -> void:
 	selected_id = ""
 	time = 0.0
 	sel_clip = -1
 	tl_pps = 0.0
 	_rebuild_all()
 	_changed()
+	# entra no histórico já, com o nome certo (o mesmo projeto reaberto não é uma "alteração")
+	hist_timer.stop()
+	if history.commit(Project.data, _history_ctx(), ["HIST_PROJECT", String(Project.data.get("name", ""))]):
+		_refresh_history_buttons()
 	_toast(tr("PROJECT_REPLACED"))
+
+
+# ---------------------------------------------------------------- arquivo de projeto
+
+func _save_now() -> bool:
+	DirAccess.make_dir_recursive_absolute(SAVE_PATH.get_base_dir())
+	return Project.save_to(SAVE_PATH) == OK
+
+
+## Grava o projeto inteiro (com os modelos importados) num arquivo .cenaria na pasta Projetos.
+func _save_copy() -> String:
+	_save_now()
+	var name := "%s %s.%s" % [ProjectFile.safe_name(String(Project.data.get("name", ""))), ProjectFile.stamp(), ProjectFile.EXT]
+	var path := ProjectFile.DIR + "/" + name
+	var err := ProjectFile.pack(Project.data, path)
+	_toast(tr("COPY_SAVED") % name if err == "" else tr("SAVE_FAILED"))
+	return path if err == "" else ""
+
+
+func _open_projects() -> void:
+	if project_panel == null:
+		project_panel = PopupPanel.new()
+		project_panel.wrap_controls = true
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 10)
+		var head := HBoxContainer.new()
+		var title := Label.new()
+		title.text = tr("MENU_OPEN")
+		title.add_theme_font_size_override("font_size", 22)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(title)
+		head.add_child(_ibtn("close", "", func(): project_panel.hide()))
+		v.add_child(head)
+		var where := Label.new()
+		where.text = tr("PROJECTS_WHERE")
+		where.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		where.custom_minimum_size = Vector2(600, 0)
+		where.add_theme_color_override("font_color", Color("#9aa5b1"))
+		v.add_child(where)
+		var sc := ScrollContainer.new()
+		sc.custom_minimum_size = Vector2(600, 380)
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		project_list = VBoxContainer.new()
+		project_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		project_list.add_theme_constant_override("separation", 6)
+		sc.add_child(project_list)
+		v.add_child(sc)
+		v.add_child(_ibtn("copy", tr("MENU_SAVE_COPY"), func(): _save_copy(); _fill_projects()))
+		project_panel.add_child(v)
+		add_child(project_panel)
+	_fill_projects()
+	project_panel.popup_centered()
+
+
+func _fill_projects() -> void:
+	for c in project_list.get_children():
+		c.queue_free()
+	var files := ProjectFile.list()
+	if files.is_empty():
+		var l := Label.new()
+		l.text = tr("PROJECTS_EMPTY")
+		project_list.add_child(l)
+	for f in files:
+		var when := Time.get_datetime_string_from_unix_time(int(f.modified) + Time.get_time_zone_from_system().bias * 60, true).left(16)
+		var b := _ibtn("history" if f.auto else "folder", "%s\n%s%s" % [f.name, when, " · " + tr("PROJECT_AUTO") if f.auto else ""], _open_project_file.bind(f.path))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(0, 60)
+		project_list.add_child(b)
+
+
+## Abre um arquivo de projeto no lugar do atual. O atual é salvo e copiado antes; se o arquivo
+## não servir, nada muda.
+func _open_project_file(path: String) -> String:
+	var r := ProjectFile.unpack(path)
+	if r.error == "":
+		_save_now()
+		ProjectFile.backup(SAVE_PATH)
+		r.error = Project.load_json(r.json)
+	if r.error != "":
+		_toast(tr("OPEN_FAILED") % r.error)
+		return r.error
+	if project_panel != null:
+		project_panel.hide()
+	_project_swapped()
+	return ""
 
 
 func _rebuild_all() -> void:
@@ -1600,17 +1727,58 @@ func _clip_move_to(i: int, slot: int) -> void:
 func _on_duration(val: float) -> void:
 	if _updating_ui:
 		return
-	_clip_set_out(_cur_clip(), float(_cur_clip()["in"]) + val)
+	_clip_retime(_cur_clip(), float(_cur_clip()["in"]) + val)
 	_tl_autofit()
 	_scrub(time)
 	_changed()
 
 
-## Fim da cena. Passar do fim do take estica o take (a cena fica mais longa de verdade).
+## Fim da cena, sem mexer na animação. Passar do fim do take estica o take.
 func _clip_set_out(c: Dictionary, out: float) -> void:
 	c.out = clamp(snappedf(out, 0.1), float(c["in"]) + 0.2, 120.0)
 	var take := Project.find_take(c.takeId)
 	take.duration = max(float(take.duration), float(c.out))
+
+
+## Retrato dos tempos de uma cena antes de mudar a duração dela: os keyframes do take e as
+## outras cenas que usam o mesmo take (pedaços de um corte).
+func _retime_base(c: Dictionary) -> Dictionary:
+	var take := Project.find_take(c.takeId)
+	var tracks := []
+	for tr_ in take.tracks:
+		var ts := []
+		for k in tr_["keys"]:
+			ts.append(float(k.t))
+		tracks.append(ts)
+	var clips := []
+	for o in _clips():
+		if o.takeId == c.takeId:
+			clips.append({"clip": o, "in": float(o["in"]), "out": float(o.out)})
+	return {"in": float(c["in"]), "out": float(c.out), "duration": float(take.duration), "tracks": tracks, "clips": clips, "time": time}
+
+
+## Encurtar ou esticar a cena leva os keyframes junto: a animação inteira continua cabendo nela,
+## mais rápida ou mais lenta. `base` é o retrato tirado no começo do arrasto.
+func _clip_retime(c: Dictionary, new_out: float, base := {}) -> void:
+	if base.is_empty():
+		base = _retime_base(c)
+	var a: float = base["in"]
+	var b: float = base.out
+	var nb: float = clamp(snappedf(new_out, 0.1), a + 0.2, 120.0)
+	var take := Project.find_take(c.takeId)
+	for i in min(take.tracks.size(), base.tracks.size()):
+		var keys: Array = take.tracks[i]["keys"]
+		for j in min(keys.size(), base.tracks[i].size()):
+			keys[j].t = snappedf(Anim.retime(base.tracks[i][j], a, b, nb), 0.01)
+	var end := nb
+	for o in base.clips:
+		o.clip["in"] = snappedf(Anim.retime(o["in"], a, b, nb), 0.01)
+		o.clip.out = snappedf(Anim.retime(o.out, a, b, nb), 0.01)
+		end = max(end, float(o.clip.out))
+	c["in"] = a
+	c.out = nb
+	take.duration = max(end, snappedf(Anim.retime(base.duration, a, b, nb), 0.01))
+	time = clamp(Anim.retime(base.time, a, b, nb), a, nb)
 
 
 func _refresh_timeline() -> void:
@@ -1987,6 +2155,7 @@ func _tl_drag(pos: Vector2) -> void:
 		tl_started = true
 		tl_any_moved = true
 		tl_trim0 = _cur_clip().duplicate()
+		tl_retime0 = _retime_base(_cur_clip())
 		if tl_row_id != "" and tl_row_id != selected_id:
 			_select(tl_row_id)
 	var c := _cur_clip()
@@ -2001,12 +2170,13 @@ func _tl_drag(pos: Vector2) -> void:
 			Project.keys_for(tl_row_id).sort_custom(func(a, b): return float(a.t) < float(b.t))
 			_scrub(t)
 		"trim_r":
-			_clip_set_out(c, float(tl_trim0.out) + d)
-			_scrub(min(time, float(c.out)))
+			_clip_retime(c, float(tl_trim0.out) + d, tl_retime0)
+			_scrub(time)
 			_refresh_timeline()
 		"trim_l":
-			c["in"] = clamp(snappedf(float(tl_trim0["in"]) + d, 0.1), 0.0, float(c.out) - 0.2)
-			_scrub(max(time, float(c["in"])))
+			# a borda da esquerda também muda só o tamanho: puxar para dentro encurta
+			_clip_retime(c, float(tl_trim0.out) - d, tl_retime0)
+			_scrub(time)
 			_refresh_timeline()
 		"clip":
 			if abs(pos.x - tl_press_x) > 12.0:
@@ -2114,7 +2284,11 @@ func _process(delta: float) -> void:
 		else:
 			_film_seek(ft)
 	if not view_camera:
+		if nav_zoom_dir != 0:
+			_zoom(pow(3.0, delta * nav_zoom_dir))   # segurar − ou +: a distância triplica (ou cai a um terço) por segundo
 		editor_camera.global_transform = orbit.xform()
+	else:
+		nav_zoom_dir = 0
 	if pip_box.visible:
 		var src: Camera3D = world.cams.get(Project.active_camera().get("id", ""))
 		if src != null:
@@ -2331,16 +2505,19 @@ func _on_viewport_input(event: InputEvent) -> void:
 		elif gesture == "object":
 			_drag_object(last, event.position)
 		elif gesture == "nav":
-			_orbit(event.position - last)
+			if nav_pan and not view_camera:
+				_pan(event.position - last)   # "Mover a vista" ligado: um dedo desliza a vista
+			else:
+				_orbit(event.position - last)
 		elif gesture == "idle" and max_touches == 1:
 			_locked_hint()
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_pilot_sync()
-			_zoom(0.9)
+			_zoom(0.9, event.position)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_pilot_sync()
-			_zoom(1.1)
+			_zoom(1.1, event.position)
 	elif event is InputEventMouseMotion:
 		if event.button_mask & (MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE):
 			_pilot_sync()
@@ -2349,8 +2526,10 @@ func _on_viewport_input(event: InputEvent) -> void:
 		elif event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 			_pan(event.relative)
 	elif event is InputEventMagnifyGesture:
-		_zoom(1.0 / event.factor)
+		_pilot_sync()
+		_zoom(1.0 / event.factor, event.position)
 	elif event is InputEventPanGesture:
+		_pilot_sync()
 		_pan(-event.delta * 6.0)
 
 
@@ -2606,7 +2785,7 @@ func _two_drag() -> void:
 		return
 	_pan(center - two_last_center)
 	if two_last_dist > 10 and dist > 10:
-		_zoom(two_last_dist / dist)
+		_zoom(two_last_dist / dist, center)
 	two_last_center = center
 	two_last_dist = dist
 
@@ -2629,10 +2808,23 @@ func _pan(d: Vector2) -> void:
 		_locked_hint()
 
 
+## Ponto do mundo para onde o zoom da vista livre vai: o chão sob o ponto da tela, quando ele
+## está à frente e a uma distância razoável; senão, o plano do pivô, de frente para a vista.
+func _zoom_target(p: Vector2) -> Vector3:
+	var r := _ray(p)
+	var hit = Plane(Vector3.UP, 0.0).intersects_ray(r[0], r[1])
+	if hit != null and r[0].distance_to(hit) < orbit.distance * 4.0 + 20.0:
+		return hit
+	var facing := Plane(orbit.xform().basis.z, orbit.pivot)
+	hit = facing.intersects_ray(r[0], r[1])
+	return hit if hit != null else orbit.pivot
+
+
 ## f < 1 aproxima (dedos abrindo), f > 1 afasta, nas duas vistas.
-func _zoom(f: float) -> void:
+## Na vista livre o zoom vai para o ponto `at` da tela (entre os dedos ou sob o ponteiro).
+func _zoom(f: float, at = null) -> void:
 	if not view_camera:
-		orbit.zoom(f)
+		orbit.zoom_at(f, _zoom_target(at if at != null else touch_layer.size * 0.5))
 	elif cam_pilot:
 		pilot.dolly((1.0 - f) * 3.0)
 		_pilot_commit()
@@ -2777,6 +2969,10 @@ func _take_shot(path: String, extra: Array) -> void:
 			print("AI importou: ", Project.current_take().elements[-1].title, " aviso=", toast_label.text)
 			for i in 10:
 				await get_tree().process_frame
+	if "saved" in extra:
+		print("SALVO nome=", Project.data.get("name", ""), " cenas=", _clips().size(), " elementos=", Project.current_take().elements.size(), " aviso=", load_error)
+	if "projects" in extra:
+		_open_projects()
 	if "ux" in extra:
 		await _ux_checks()
 	if "pilot" in extra:
@@ -3063,6 +3259,133 @@ func _ux_checks() -> void:
 		_ux_touch(li, 0, Vector2(60, row_y), false)
 	await get_tree().create_timer(0.6).timeout
 	_ux(selected_id == _ux_el("Barco").id and orbit.pivot.distance_to(pivot0) > 1.0, "lista: toque duplo leva a vista até o barco")
+
+	# encurtar a cena pela borda comprime os keyframes junto
+	_film_seek(1.0)
+	_tl_fit()
+	var rc := _cur_clip()
+	var rkeys: Array = Project.keys_for(cam_id)
+	var rt0 := []
+	for k in rkeys:
+		rt0.append(float(k.t))
+	var rlen := _clip_len(rc)
+	xe = _tl_fx(_clip_start(sel_clip) + rlen)
+	pps = _tl_pps()
+	var cut: float = rlen * 0.5 * pps
+	_ux_touch(tl, 0, Vector2(xe - 4, yc), true)
+	for i in 10:
+		_ux_drag(tl, 0, Vector2(xe - 4 - cut * (i + 1) / 10.0, yc))
+	_ux_touch(tl, 0, Vector2(xe - 4 - cut, yc), false)
+	var rnew := _clip_len(rc)
+	var rok: bool = rkeys.size() >= 2 and abs(rnew - rlen * 0.5) < 0.11
+	for i in rkeys.size():
+		if abs(float(rkeys[i].t) - Anim.retime(rt0[i], float(rc["in"]), float(rc["in"]) + rlen, float(rc.out))) > 0.011:
+			rok = false
+	_ux(rok and abs(float(rkeys[-1].t) - float(rc.out)) < 0.011,
+		"linha do tempo: encurtar a cena (%.1f -> %.1f s) comprime os keyframes (o último foi de %.1f para %.2f s)" % [rlen, rnew, rt0[-1], float(rkeys[-1].t)])
+	_undo()
+	_ux(is_equal_approx(_clip_len(_cur_clip()), rlen) and is_equal_approx(float(Project.keys_for(cam_id)[-1].t), rt0[-1]), "desfazer devolve a cena e os keyframes")
+	var xs := _tl_fx(_clip_start(sel_clip))
+	_ux_touch(tl, 0, Vector2(xs + 4, yc), true)
+	for i in 10:
+		_ux_drag(tl, 0, Vector2(xs + 4 + 8 * (i + 1), yc))
+	_ux_touch(tl, 0, Vector2(xs + 84, yc), false)
+	_ux(_clip_len(_cur_clip()) < rlen - 0.05 and abs(float(Project.keys_for(cam_id)[-1].t) - float(_cur_clip().out)) < 0.011, "linha do tempo: a borda da esquerda também encurta e comprime")
+	_undo()
+
+	# vista livre: a pinça aproxima em direção ao ponto entre os dedos
+	orbit.pivot = Vector3(0, 0.8, 0)
+	orbit.distance = 30.0
+	for i in 2:
+		await get_tree().process_frame
+	var off := center + Vector2(220, 120)
+	var under: Vector3 = _ground_hit(off, 0.0)
+	_ux_touch(vp, 0, off + Vector2(-40, 0), true)
+	_ux_touch(vp, 1, off + Vector2(40, 0), true)
+	for i in 12:
+		_ux_drag(vp, 0, off + Vector2(-40 - 8 * (i + 1), 0))
+		_ux_drag(vp, 1, off + Vector2(40 + 8 * (i + 1), 0))
+	_ux_touch(vp, 0, off + Vector2(-136, 0), false)
+	_ux_touch(vp, 1, off + Vector2(136, 0), false)
+	for i in 2:
+		await get_tree().process_frame
+	var under_px := _ux_screen(under).distance_to(off)
+	_ux(orbit.distance < 12.0 and under_px < 15.0, "vista livre: abrir os dedos aproxima (30 -> %.1f m) e o ponto entre os dedos fica no lugar (%.1f px)" % [orbit.distance, under_px])
+	_ux_touch(vp, 0, off + Vector2(-136, 0), true)
+	_ux_touch(vp, 1, off + Vector2(136, 0), true)
+	for i in 12:
+		_ux_drag(vp, 0, off + Vector2(-136 + 8 * (i + 1), 0))
+		_ux_drag(vp, 1, off + Vector2(136 - 8 * (i + 1), 0))
+	_ux_touch(vp, 0, off + Vector2(-40, 0), false)
+	_ux_touch(vp, 1, off + Vector2(40, 0), false)
+	_ux(orbit.distance > 25.0, "vista livre: fechar os dedos afasta (volta a %.1f m)" % orbit.distance)
+	# botões de zoom (segurar) e alcance para cenas grandes
+	var d0 := orbit.distance
+	nav_zoom_dir = 1
+	await get_tree().create_timer(0.5).timeout
+	nav_zoom_dir = 0
+	var d1 := orbit.distance
+	nav_zoom_dir = -1
+	await get_tree().create_timer(0.3).timeout
+	nav_zoom_dir = 0
+	_ux(d1 > d0 * 1.3 and orbit.distance < d1 * 0.9, "vista livre: segurar − afasta (%.0f -> %.0f m) e segurar + aproxima (%.0f m)" % [d0, d1, orbit.distance])
+	orbit.zoom(1000.0)
+	_ux(orbit.distance > 300.0, "vista livre: dá para afastar até %.0f m (antes parava em 80)" % orbit.distance)
+	orbit.distance = 30.0
+	# "Mover a vista": um dedo desliza em vez de girar
+	pan_button.button_pressed = true
+	nav_pan = true
+	var yaw0 := orbit.yaw
+	var pv0 := orbit.pivot
+	var empty := Vector2(touch_layer.size.x * 0.5, 30)
+	_ux_touch(vp, 0, empty, true)
+	for i in 8:
+		_ux_drag(vp, 0, empty + Vector2(12 * (i + 1), 0))
+	_ux_touch(vp, 0, empty + Vector2(96, 0), false)
+	_ux(is_equal_approx(orbit.yaw, yaw0) and orbit.pivot.distance_to(pv0) > 1.0, "vista livre: com Mover a vista ligado, um dedo desliza a vista (%.1f m) sem girar" % orbit.pivot.distance_to(pv0))
+	pan_button.button_pressed = false
+	nav_pan = false
+
+	# campo do pedido à IA: botões andam com o cursor
+	_open_ai()
+	ai_panel.prompt_edit.text = "peixe azul\ncom listras"
+	ai_panel.prompt_edit.set_caret_line(1)
+	ai_panel.prompt_edit.set_caret_column(3)
+	ai_panel.move_caret(-1)
+	var cok: bool = ai_panel.prompt_edit.get_caret_column() == 2
+	ai_panel.move_caret(-3)
+	cok = cok and ai_panel.prompt_edit.get_caret_line() == 0 and ai_panel.prompt_edit.get_caret_column() == 10
+	ai_panel.move_caret(1000)
+	cok = cok and ai_panel.prompt_edit.get_caret_line() == 1 and ai_panel.prompt_edit.get_caret_column() == 11
+	ai_panel._caret_hold(-1)
+	await get_tree().create_timer(0.7).timeout
+	ai_panel._caret_step = 0
+	_ux(cok and ai_panel.prompt_edit.get_caret_column() < 10, "pedido à IA: os botões andam com o cursor, passam de linha e segurar repete (coluna %d)" % ai_panel.prompt_edit.get_caret_column())
+	ai_panel.prompt_edit.text = ""
+	ai_panel.hide()
+
+	# arquivo de projeto: salvar cópia, mexer, abrir a cópia de volta
+	var barco := _ux_el("Barco")
+	var cor0 := String(barco.color)
+	var n_el: int = Project.current_take().elements.size()
+	var copy_path := _save_copy()
+	_ux(copy_path != "" and FileAccess.file_exists(copy_path) and ProjectFile.list().any(func(f): return f.path == copy_path), "arquivo: Salvar cópia cria %s na pasta Projetos" % copy_path.get_file())
+	barco.color = "#123456"
+	_changed()
+	_history_commit()
+	var bad := ProjectFile.DIR + "/quebrado.cenaria"
+	var bf := FileAccess.open(bad, FileAccess.WRITE)
+	bf.store_string("isto não é um projeto")
+	bf.close()
+	var bad_err := _open_project_file(bad)
+	_ux(bad_err != "" and _ux_el("Barco").color == "#123456", "arquivo: abrir um arquivo estragado é recusado e o projeto atual não muda")
+	var open_err := _open_project_file(copy_path)
+	_ux(open_err == "" and _ux_el("Barco").color == cor0 and Project.current_take().elements.size() == n_el, "arquivo: abrir a cópia traz o projeto como estava quando foi salvo")
+	_ux(history.steps[history.index].label[0] == "HIST_PROJECT", "arquivo: abrir projeto aparece no histórico como Abrir")
+	_undo()
+	_ux(_ux_el("Barco").color == "#123456", "arquivo: Desfazer volta ao projeto que estava aberto antes")
+	DirAccess.remove_absolute(bad)
+	DirAccess.remove_absolute(copy_path)
 
 	# histórico em lista e volta ao começo
 	_fill_history_menu()

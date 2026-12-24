@@ -215,8 +215,11 @@ func load_json(text: String) -> String:
 		return "JSON inválido"
 	if int(parsed.get("schemaVersion", 0)) != SCHEMA_VERSION:
 		return "versão de projeto não suportada: %s" % parsed.get("schemaVersion")
-	if parsed.get("scenes", []).is_empty():
+	if typeof(parsed.get("scenes")) != TYPE_ARRAY or parsed.scenes.is_empty():
 		return "projeto sem cenas"
+	for sc in parsed.scenes:
+		if typeof(sc) != TYPE_DICTIONARY or typeof(sc.get("takes")) != TYPE_ARRAY or sc.takes.is_empty():
+			return "projeto com cena vazia"
 	data = parsed
 	current_scene_id = data.scenes[0].id
 	current_take_id = data.scenes[0].takes[0].id
