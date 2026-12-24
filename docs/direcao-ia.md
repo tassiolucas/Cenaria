@@ -88,6 +88,8 @@ então dá para converter para o que o modelo esperar. Para um ControlNet treina
 
 O shader mede uma vez como o renderizador trata a cor (se converte de linear para sRGB no fim) e compensa,
 para o cinza gravado ser exatamente `v`. O resultado da medida vai em `passes.depth.srgb_undone_in_shader`.
+Conferido nos dois renderizadores: o de compatibilidade (não converte) e o Forward Mobile, que é o do iPad
+(converte; testado com Vulkan por software). No Metal do iPad a conta é a mesma, mas ainda não foi vista no aparelho.
 
 ### Máscaras
 

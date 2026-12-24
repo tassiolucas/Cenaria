@@ -64,6 +64,20 @@ jobs:
         with:
           name: pacote-para-ia
           path: pacote
+      - name: Prova do pacote com o renderizador do iPad (Forward Mobile, Vulkan por software)
+        run: |
+          sudo apt-get install -y -qq mesa-vulkan-drivers > /dev/null
+          export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+          E=~/.local/share/godot/app_userdata/Cenaria/Exportados
+          rm -rf $E
+          xvfb-run -a -s "-screen 0 1400x1100x24" godot --path app --rendering-driver vulkan --rendering-method mobile -- --lang pt --shot pacote-mobile.png raffi pacote 2>&1 | tee pacote-mobile.log
+          grep -q "Forward Mobile" pacote-mobile.log
+          grep "PACOTE " pacote-mobile.log
+          if grep -q "PACOTE FALHA" pacote-mobile.log; then exit 1; fi
+          grep -q "PACOTE fim" pacote-mobile.log
+          test "$(grep -c 'PACOTE ok' pacote-mobile.log)" -ge 14
+          # neste renderizador a cor do shader é convertida para sRGB no fim: a medida tem que perceber e compensar
+          grep -q '"srgb_undone_in_shader": true' "$(ls -d $E/*/ | head -1)direcao.json"
 
   servidor-ia:
     runs-on: ubuntu-latest
