@@ -36,9 +36,9 @@ DEMO_TABLE,Mesa,Table,Mesa
 DEMO_WALL,Parede,Wall,Pared
 DUPLICATE,Duplicar,Duplicate,Duplicar
 DURATION,Duração,Duration,Duración
-HINT_CAMERA,Vista da câmera · 1 dedo olha em volta · 2 dedos movem · pinça anda pra frente/trás,Camera view · 1 finger looks around · 2 fingers move · pinch dollies,Vista de cámara · 1 dedo mira · 2 dedos mueven · pellizco avanza/retrocede
+HINT_CAMERA,Vista da câmera · câmera parada · toque seleciona e arraste move os objetos,"Camera view · camera stays still · tap selects, drag moves objects","Vista de cámara · cámara quieta · toque selecciona, arrastrar mueve los objetos"
 HINT_FREE,1 dedo gira · 2 dedos arrastam e aproximam · toque seleciona,1 finger orbits · 2 fingers pan/zoom · tap selects,1 dedo gira · 2 dedos desplazan/acercan · toque selecciona
-HINT_MODE_MOVE,arraste as setas X/Y/Z,drag the X/Y/Z arrows,arrastra las flechas X/Y/Z
+HINT_MODE_MOVE,arraste o objeto ou as setas X/Y/Z,drag the object or the X/Y/Z arrows,arrastra el objeto o las flechas X/Y/Z
 HINT_MODE_HEIGHT,arraste o selecionado pra cima/baixo,drag the selection up/down,arrastra la selección arriba/abajo
 HINT_MODE_ROTATE,arraste um anel para girar,drag a ring to rotate,arrastra un anillo para girar
 HINT_MODE_SCALE,arraste o objeto pra cima/baixo,drag the object up/down,arrastra el objeto arriba/abajo
@@ -105,7 +105,7 @@ SCENE_ADDED,Cena %d criada: mova a câmera e os objetos para dirigir esta cena,S
 SCENE_LAST,O filme precisa de pelo menos uma cena,The movie needs at least one scene,La película necesita al menos una escena
 FILM,Filme,Movie,Película
 KEYS_LABEL,Keyframes,Keyframes,Keyframes
-TL_TIP,Toque na cena para abrir · arraste para mudar a ordem · puxe as bordas brancas para encurtar ou esticar,Tap a scene to open it · drag to reorder · pull the white edges to trim or extend,Toca la escena para abrirla · arrastra para reordenar · tira de los bordes blancos para acortar o alargar
+TL_TIP,Toque abre a cena · arraste muda a ordem · bordas brancas encurtam ou esticam · 2 dedos dão zoom,Tap opens a scene · drag reorders · white edges trim or extend · 2 fingers zoom,Toque abre la escena · arrastrar reordena · bordes blancos acortan o alargan · 2 dedos hacen zoom
 RECORD_FILM,Filme inteiro,Whole movie,Película completa
 RECORD_SCENE,Só esta cena,This scene only,Solo esta escena
 MENU_RAFFI,Abrir exemplo: Raffi no píer,Open sample: Raffi on the pier,Abrir ejemplo: Raffi en el muelle
@@ -123,3 +123,38 @@ AI_NO_CLAUDE,Não consegui falar com o Claude. Confira a internet.,Could not rea
 AI_BAD_KEY,O Claude recusou a chave. Confira se copiou a chave inteira.,Claude rejected the key. Check that you copied the whole key.,Claude rechazó la clave. Revisa que la copiaste completa.
 AI_CLAUDE_REFUSED,O Claude recusou o pedido,Claude refused the request,Claude rechazó el pedido
 AI_BAD_ANSWER,O Claude respondeu fora do formato. Tente de novo ou descreva de outro jeito.,Claude answered in the wrong format. Try again or describe it differently.,Claude respondió fuera de formato. Inténtalo de nuevo o descríbelo de otra forma.
+HINT_PILOT,Movendo a câmera · 1 dedo olha em volta · 2 dedos deslocam · abrir os dedos avança,Moving the camera · 1 finger looks around · 2 fingers shift · spread fingers to move in,Moviendo la cámara · 1 dedo mira · 2 dedos desplazan · abrir los dedos avanza
+FINGERS_MOVE,Os dedos movem,Fingers move,Los dedos mueven
+FINGERS_OBJECTS,Objetos,Objects,Objetos
+FINGERS_CAMERA,Câmera,Camera,Cámara
+CAM_LOCKED_TIP,"A câmera está parada. Para movê-la com os dedos, toque em Câmera, no canto.","The camera is still. To move it with your fingers, tap Camera in the corner.","La cámara está quieta. Para moverla con los dedos, toca Cámara en la esquina."
+CAM_NOW_LOCKED,Os dedos agora movem os objetos. A câmera ficou parada.,Fingers now move objects. The camera stays still.,Los dedos ahora mueven los objetos. La cámara queda quieta.
+FRAME,Centralizar,Center view,Centrar
+PIP_TAP,toque para abrir,tap to open,toca para abrir
+MENU_MONITOR,Monitor da câmera na vista livre,Camera monitor in free view,Monitor de cámara en la vista libre
+MENU_HELP,Gestos e atalhos,Gestures and shortcuts,Gestos y atajos
+PROJECT_REPLACED,"Projeto trocado. Para voltar ao anterior, use Desfazer.",Project replaced. Use Undo to go back to the previous one.,Proyecto cambiado. Usa Deshacer para volver al anterior.
+HIST_START,Ao abrir,When opened,Al abrir
+HIST_PROJECT,Abrir %s,Open %s,Abrir %s
+HIST_SCENE_ADD,Nova cena,New scene,Nueva escena
+HIST_SCENE_CUT,Cortar cena,Split scene,Cortar escena
+HIST_SCENE_DEL,Excluir cena,Delete scene,Eliminar escena
+HIST_SCENE_ORDER,Mudar a ordem das cenas,Reorder scenes,Cambiar el orden de las escenas
+HIST_SCENE_TRIM,Duração da cena,Scene length,Duración de la escena
+HIST_ADD,Adicionar %s,Add %s,Añadir %s
+HIST_DEL,Excluir %s,Delete %s,Eliminar %s
+HIST_ANIM,Keyframe de %s,Keyframe of %s,Keyframe de %s
+HIST_EDIT,Alterar %s,Change %s,Cambiar %s
+HIST_ACTIVE_CAM,Câmera que grava: %s,Recording camera: %s,Cámara que graba: %s
+HIST_CHANGE,Alteração,Change,Cambio
+HIST_UNDONE,Desfeito: %s,Undone: %s,Deshecho: %s
+HIST_REDONE,Refeito: %s,Redone: %s,Rehecho: %s
+HIST_BACK_TO,Voltou para: %s,Went back to: %s,Volviste a: %s
+HIST_NOTHING_UNDO,Nada para desfazer,Nothing to undo,Nada que deshacer
+HIST_NOTHING_REDO,Nada para refazer,Nothing to redo,Nada que rehacer
+HELP_VIEW,"Vista livre: 1 dedo gira, 2 dedos arrastam e abrir os dedos aproxima. Navegar aqui nunca muda o filme.","Free view: 1 finger orbits, 2 fingers pan and spreading them zooms in. Moving around here never changes the movie.","Vista libre: 1 dedo gira, 2 dedos desplazan y abrirlos acerca. Navegar aquí nunca cambia la película."
+HELP_SELECT,"Toque seleciona. Arraste o objeto selecionado para movê-lo no chão, ou use as setas e os anéis. Centralizar leva a vista até ele.","Tap selects. Drag the selected object to move it on the ground, or use the arrows and rings. Center view takes the view to it.","Toque selecciona. Arrastra el objeto seleccionado para moverlo en el suelo, o usa las flechas y los anillos. Centrar lleva la vista hasta él."
+HELP_CAMERA,"Vista da câmera: a câmera fica parada e os dedos movem os objetos. Para enquadrar, escolha Câmera em “Os dedos movem”: 1 dedo olha em volta, 2 dedos deslocam e abrir os dedos avança.","Camera view: the camera stays still and fingers move objects. To frame the shot, pick Camera under “Fingers move”: 1 finger looks around, 2 fingers shift and spreading them moves in.","Vista de cámara: la cámara queda quieta y los dedos mueven los objetos. Para encuadrar, elige Cámara en “Los dedos mueven”: 1 dedo mira, 2 dedos desplazan y abrirlos avanza."
+HELP_UNDO,"Desfazer: toque rápido com 2 dedos. Refazer: toque rápido com 3 dedos. Os botões e o histórico ficam no alto, ao lado do menu.","Undo: quick tap with 2 fingers. Redo: quick tap with 3 fingers. The buttons and the history are at the top, next to the menu.","Deshacer: toque rápido con 2 dedos. Rehacer: toque rápido con 3 dedos. Los botones y el historial están arriba, junto al menú."
+HELP_TIMELINE,"Linha do tempo: abrir ou fechar 2 dedos dá zoom, 2 dedos para o lado rolam e toque duplo na régua mostra o filme inteiro. O bloco + cria a próxima cena.","Timeline: pinch with 2 fingers to zoom, slide 2 fingers to scroll and double-tap the ruler to see the whole movie. The + block creates the next scene.","Línea de tiempo: pellizca con 2 dedos para hacer zoom, desliza 2 dedos para desplazar y toca dos veces la regla para ver toda la película. El bloque + crea la siguiente escena."
+HELP_LIST,"Lista: arraste para rolar, toque duplo leva a vista até o objeto e o cadeado impede que o toque na cena pegue nele.","List: drag to scroll, double-tap takes the view to the object and the lock keeps taps in the scene from grabbing it.","Lista: arrastra para desplazar, doble toque lleva la vista al objeto y el candado impide que el toque en la escena lo agarre."

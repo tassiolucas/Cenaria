@@ -17,9 +17,16 @@ jobs:
         run: godot --headless --path app --import || true
       - name: Testes
         run: godot --headless --path app -s res://tests/run_tests.gd
-      - name: Prova de gravação (desktop, sequência de PNG)
+      - name: Prova de gestos (toques simulados na área 3D, na linha do tempo e na lista)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb ffmpeg > /dev/null
+          xvfb-run -a -s "-screen 0 1400x1100x24" godot --path app --rendering-driver opengl3 --rendering-method gl_compatibility -- --lang pt --shot gestos.png raffi ux | tee gestos.log
+          grep "UX " gestos.log
+          if grep -q "UX FALHA" gestos.log; then exit 1; fi
+          grep -q "UX fim" gestos.log
+          test "$(grep -c 'UX ok' gestos.log)" -ge 28
+      - name: Prova de gravação (desktop, sequência de PNG)
+        run: |
           xvfb-run -a -s "-screen 0 1400x1100x24" godot --path app --rendering-driver opengl3 --rendering-method gl_compatibility -- --record-test
           D=$(ls -d ~/.local/share/godot/app_userdata/Cenaria/take_*_frames | head -1)
           test "$(ls $D | wc -l)" -eq 120

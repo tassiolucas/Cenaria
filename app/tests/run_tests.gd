@@ -46,6 +46,54 @@ func _initialize() -> void:
 	check(AiPanel.parse_model("não sei fazer isso").error != "", "IA: resposta sem JSON vira erro")
 	check(AiPanel.parse_model('{"parts": []}').error != "", "IA: objeto sem partes vira erro")
 
+	# histórico de desfazer/refazer
+	var h := History.new()
+	var hdoc := {"id": "p1", "name": "Filme", "sequence": {"clips": [{"id": "c1", "takeId": "t1", "in": 0.0, "out": 4.0}]},
+		"scenes": [{"takes": [{"id": "t1", "activeCameraId": "", "elements": [{"id": "e1", "title": "Barco", "pos": [0, 0, 0]}], "tracks": []}]}]}
+	h.reset(hdoc, {"clip": "c1", "time": 0.0})
+	check(not h.can_undo() and not h.can_redo(), "histórico começa sem nada para desfazer")
+	check(not h.commit(hdoc), "estado igual não cria passo")
+	hdoc.scenes[0].takes[0].elements[0].pos = [3, 0, 0]
+	check(h.commit(hdoc, {"clip": "c1", "time": 2.0}) and h.can_undo(), "mudança cria um passo")
+	check(h.steps[1].label == ["HIST_EDIT", "Barco"], "rótulo: alterar elemento")
+	hdoc.scenes[0].takes[0].tracks.append({"elementId": "e1", "keys": [{"t": 0.0, "pos": [0, 0, 0]}]})
+	h.commit(hdoc)
+	check(h.steps[2].label == ["HIST_ANIM", "Barco"], "rótulo: keyframe do elemento")
+	hdoc.sequence.clips[0].out = 6.0
+	h.commit(hdoc)
+	check(h.steps[3].label == ["HIST_SCENE_TRIM", ""], "rótulo: duração da cena")
+	hdoc.sequence.clips.append({"id": "c2", "takeId": "t1", "in": 3.0, "out": 6.0})
+	h.commit(hdoc)
+	check(h.steps[4].label == ["HIST_SCENE_CUT", ""], "rótulo: cortar cena (cena a mais, mesmo take)")
+	var hback := h.undo()
+	check(hback.label == ["HIST_SCENE_CUT", ""] and hback.data.sequence.clips.size() == 1, "desfazer devolve o estado anterior e diz o que desfez")
+	hback.data.sequence.clips[0].out = 99.0
+	check(h.steps[3].data.sequence.clips[0].out == 6.0, "o estado devolvido é uma cópia: mexer nele não estraga o histórico")
+	check(h.redo().data.sequence.clips.size() == 2 and not h.can_redo(), "refazer volta ao estado seguinte")
+	h.undo()
+	h.undo()
+	hdoc = h.undo().data
+	check(hdoc.scenes[0].takes[0].elements[0].pos == [3, 0, 0] and hdoc.scenes[0].takes[0].tracks.is_empty(), "três desfazer voltam três passos")
+	hdoc.scenes[0].takes[0].elements.append({"id": "e2", "title": "Farol", "pos": [1, 0, 0]})
+	check(h.commit(hdoc) and not h.can_redo() and h.steps.size() == 3, "mudança nova descarta o que havia para refazer")
+	check(h.steps[2].label == ["HIST_ADD", "Farol"], "rótulo: adicionar elemento")
+	check(h.go_to(0).data.scenes[0].takes[0].elements[0].pos == [0, 0, 0] and h.index == 0, "histórico: pular para um passo")
+	check(History.describe(hdoc, {"id": "p2", "name": "Outro"}) == ["HIST_PROJECT", "Outro"], "rótulo: troca de projeto")
+	for i in History.MAX_STEPS + 5:
+		hdoc.name = "Filme %d" % i
+		h.commit(hdoc)
+	check(h.steps.size() == History.MAX_STEPS and h.index == History.MAX_STEPS - 1, "histórico tem tamanho máximo")
+
+	# lista de elementos: linha sob o dedo e rolagem
+	var el_list := ElementList.new()
+	el_list.size = Vector2(240, 100)
+	el_list.set_rows([{"id": "a", "title": "A"}, {"id": "b", "title": "B"}, {"id": "c", "title": "C"}, {"id": "d", "title": "D"}], "")
+	check(el_list.row_at(10) == 0 and el_list.row_at(ElementList.ROW_H + 5) == 1 and el_list.row_at(999) == -1, "lista: linha sob o dedo")
+	check(is_equal_approx(el_list.max_scroll(), 4 * ElementList.ROW_H - 100), "lista: quanto dá para rolar")
+	el_list.select("d")
+	check(el_list.scroll > 0.0 and el_list.row_at(95) == 3, "lista: selecionar rola até a linha aparecer")
+	el_list.free()
+
 	# JSON ida e volta
 	var text: String = state.to_json()
 	var other = load("res://scripts/core/project_state.gd").new()

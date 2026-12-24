@@ -14,6 +14,9 @@ var _glb_cache := {}
 var _env: Environment
 
 const DEFAULT_SKY := "#1e2127"
+## Camada dos auxiliares de edição (grade, corpo das câmeras, lâmpadas, caixa de seleção).
+## O monitor da câmera não desenha essa camada, então nada disso aparece no que a câmera vê.
+const GIZMO_LAYER := 2
 
 
 func _ready() -> void:
@@ -25,6 +28,7 @@ func _ready() -> void:
 	selection_box = MeshInstance3D.new()
 	selection_box.mesh = ImmediateMesh.new()
 	selection_box.material_override = _lines_mat
+	selection_box.layers = GIZMO_LAYER
 	add_child(selection_box)
 
 
@@ -62,7 +66,13 @@ func _build_stage() -> void:
 	grid.material_override = gm
 	grid.name = "Grade"
 	add_child(grid)
-	gizmos.append(grid)
+	_gizmo(grid)
+
+
+func _gizmo(mi: MeshInstance3D) -> void:
+	mi.layers = GIZMO_LAYER
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gizmos.append(mi)
 
 
 static func mat(c: Color) -> StandardMaterial3D:
@@ -109,8 +119,8 @@ func _create(el: Dictionary) -> void:
 			lens.rotation_degrees.x = 90
 			lens.position.z = -0.08
 			root.add_child(lens)
-			gizmos.append(body)
-			gizmos.append(lens)
+			_gizmo(body)
+			_gizmo(lens)
 		"light":
 			var light: Light3D
 			match el.get("props", {}).get("type", "spot"):
@@ -131,8 +141,8 @@ func _create(el: Dictionary) -> void:
 			var dir := _mesh(_box(Vector3(0.02, 0.02, 0.35)), color)
 			dir.position.z = -0.2
 			root.add_child(dir)
-			gizmos.append(bulb)
-			gizmos.append(dir)
+			_gizmo(bulb)
+			_gizmo(dir)
 		"character":
 			var body := _mesh(_capsule(0.22, 1.44), color)
 			body.position.y = 0.72
@@ -311,11 +321,13 @@ func apply_time(take: Dictionary, t: float) -> void:
 		apply_values(el, Anim.sample(el, tracks.get(el.id, []), t))
 
 
-func set_gizmos_visible(v: bool) -> void:
+## Mostra ou esconde os auxiliares. A caixa de seleção pode ficar à parte: de dentro da câmera
+## os auxiliares somem, mas a caixa do objeto selecionado continua para dar para mexer nele.
+func set_gizmos_visible(v: bool, selection := v) -> void:
 	for g in gizmos:
 		if is_instance_valid(g):
 			g.visible = v
-	selection_box.visible = v
+	selection_box.visible = selection
 
 
 ## Caixa amarela em volta do elemento selecionado.
@@ -355,12 +367,13 @@ static func world_aabb(n: Node3D) -> AABB:
 
 
 ## Elemento atingido por um raio (o mais próximo), ou "".
-func pick(origin: Vector3, dir: Vector3, include_gizmos: bool) -> String:
+## Com include_gizmos=false, câmeras e luzes ficam de fora (de dentro da câmera elas não aparecem).
+func pick(origin: Vector3, dir: Vector3, include_gizmos: bool, skip_id := "") -> String:
 	var best := ""
 	var best_d := INF
 	for id in nodes:
 		var n: Node3D = nodes[id]
-		if not include_gizmos and cams.has(id):
+		if id == skip_id or (not include_gizmos and (cams.has(id) or n.has_node("Light"))):
 			continue
 		if n.get_meta("locked", false):
 			continue
@@ -371,6 +384,12 @@ func pick(origin: Vector3, dir: Vector3, include_gizmos: bool) -> String:
 				best_d = d
 				best = id
 	return best
+
+
+## O raio passa pela caixa deste elemento? (mesmo com outro elemento na frente)
+func hits(id: String, origin: Vector3, dir: Vector3) -> bool:
+	var n: Node3D = nodes.get(id)
+	return n != null and world_aabb(n).intersects_ray(origin, dir) != null
 
 
 func _exit_tree() -> void:

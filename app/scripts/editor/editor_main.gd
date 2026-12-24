@@ -14,6 +14,7 @@ const TL_RULER_H := 24.0
 const TL_CLIP_H := 54.0
 const TL_ROW_H := 28.0
 const TL_ROWS := 3
+const TL_PPS_MAX := 260.0
 const LENSES := [18, 24, 35, 50, 85, 135]
 const ASPECTS := ["16:9", "2.39:1", "1.85:1", "4:3", "1:1", "9:16"]
 
@@ -35,7 +36,7 @@ var time := 0.0
 var playing := false
 
 # widgets
-var outliner: ItemList
+var outliner: ElementList
 var inspector: VBoxContainer
 var mode_buttons := {}
 var view_button: Button
@@ -54,8 +55,22 @@ var tl_press_x := 0.0
 var tl_press_clip := -1
 var tl_drop := -1
 var tl_trim0 := {}
-var tl_zoom := 1.0
+var tl_pps := 0.0             # pixels por segundo (0 = ajustar para o filme caber)
+var tl_auto_fit := true      # o filme inteiro fica à vista até o usuário dar zoom por conta própria
 var tl_scroll := 0.0
+var tl_touches := {}         # dedos na linha do tempo
+var tl_started := false      # o arrasto passou do limiar (antes disso é só um toque)
+var tl_press_pos := Vector2.ZERO
+var tl_row_id := ""
+var tl_max_touches := 0
+var tl_touch_ms := 0
+var tl_any_moved := false
+var tl_p_active := false
+var tl_p_cx := 0.0
+var tl_p_dist := 0.0
+var tl_p_cx0 := 0.0
+var tl_p_dist0 := 0.0
+var tl_last_tap_ms := 0
 var tl_key := {}
 var sel_clip := -1
 var time_label: Label
@@ -65,11 +80,46 @@ var save_timer: Timer
 var _updating_ui := false
 
 # gestos
-var touches := {}
-var gesture := ""          # "", "orbit", "object", "two"
+var touches := {}           # índice do dedo -> posição atual
+var touch_origin := {}      # índice do dedo -> onde encostou
+var gesture := ""           # "", "nav" (girar/olhar), "axis", "object", "two", "idle"
 var touch_start := Vector2.ZERO
 var touch_start_ms := 0
-var moved := false
+var moved := false          # algum dedo saiu do lugar (então não é toque)
+var drag_index := -1        # o dedo que conduz o gesto de um dedo
+var max_touches := 0
+var two_active := false
+var two_start_center := Vector2.ZERO
+var two_start_dist := 0.0
+var last_touch_ms := 0
+var lock_hint_ms := 0
+
+# vista da câmera: os dedos movem os objetos (padrão, câmera parada) ou a própria câmera
+var cam_pilot := false
+var pilot_bar: PanelContainer
+var pilot_buttons := {}
+var corner_box: HBoxContainer
+var frame_button: Button
+
+# monitor da câmera (o que ela vê, na vista livre)
+var pip_enabled := true
+var pip_box: PanelContainer
+var pip_view: TextureRect
+var pip_viewport: SubViewport
+var pip_cam: Camera3D
+var pip_label: Label
+
+# desfazer/refazer
+var history := History.new()
+var hist_timer: Timer
+var undo_button: Button
+var redo_button: Button
+var history_menu: MenuButton
+var main_menu: PopupMenu
+var help_panel: PopupPanel
+var toast_box: PanelContainer
+var toast_label: Label
+var toast_tween: Tween
 var drag_plane_y := 0.0
 var drag_last_hit = null
 var two_last_center := Vector2.ZERO
@@ -83,6 +133,9 @@ func _ready() -> void:
 		TranslationServer.set_locale(cli[lang + 1])
 	theme = _make_theme()
 	_build_layout()
+	# o monitor olha para o mesmo mundo 3D da área principal
+	pip_viewport.world_3d = sub_viewport.find_world_3d()
+	pip_cam.current = true
 	recorder = Recorder.new()
 	add_child(recorder)
 	recorder.progress.connect(func(f, total): status_label.text = "%s %d/%d" % [tr("RECORDING"), f, total])
@@ -92,6 +145,11 @@ func _ready() -> void:
 	save_timer.wait_time = 1.0
 	save_timer.timeout.connect(func(): DirAccess.make_dir_recursive_absolute(SAVE_PATH.get_base_dir()); Project.save_to(SAVE_PATH))
 	add_child(save_timer)
+	hist_timer = Timer.new()
+	hist_timer.one_shot = true
+	hist_timer.wait_time = 0.4
+	hist_timer.timeout.connect(_history_commit)
+	add_child(hist_timer)
 
 	var args := OS.get_cmdline_user_args()
 	if "--record-test" in args or ("--shot" in args and not "raffi" in args):
@@ -100,11 +158,28 @@ func _ready() -> void:
 		# primeira vez (sem projeto salvo): abre a cena do Raffi no píer
 		SampleRaffi.build()
 	_rebuild_all()
+	history.reset(Project.data, _history_ctx())
+	_refresh_history_buttons()
 	if "--record-test" in args:
 		_start_recording.call_deferred()
 	var shot := args.find("--shot")
 	if shot >= 0 and shot + 1 < args.size():
 		_take_shot.call_deferred(args[shot + 1], args.slice(shot + 2))
+
+
+## Ao sair do app (ou perder o foco): salva na hora, sem esperar o temporizador, e esquece
+## dedos que ficaram "na tela" (o sistema pode não avisar que eles soltaram).
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_CLOSE_REQUEST]:
+		touches.clear()
+		touch_origin.clear()
+		tl_touches.clear()
+		gesture = ""
+		tl_mode = ""
+		if save_timer != null and not save_timer.is_stopped():
+			save_timer.stop()
+			DirAccess.make_dir_recursive_absolute(SAVE_PATH.get_base_dir())
+			Project.save_to(SAVE_PATH)
 
 
 # ---------------------------------------------------------------- tema e layout
@@ -221,13 +296,32 @@ func _build_top_bar() -> Control:
 	menu.custom_minimum_size = Vector2(48, 48)
 	menu.flat = false
 	var pm := menu.get_popup()
+	main_menu = pm
+	pm.add_theme_font_size_override("font_size", 19)
 	pm.add_item(tr("MENU_NEW_PROJECT"), 0)
 	pm.add_item(tr("MENU_RAFFI"), 3)
 	pm.add_item(tr("MENU_DEMO"), 1)
 	pm.add_separator()
 	pm.add_item(tr("MENU_SAVE"), 2)
+	pm.add_separator()
+	pm.add_check_item(tr("MENU_MONITOR"), 4)
+	pm.set_item_checked(pm.get_item_index(4), pip_enabled)
+	pm.add_item(tr("MENU_HELP"), 5)
 	pm.id_pressed.connect(_on_main_menu)
 	h.add_child(menu)
+	undo_button = _ibtn("undo", "", _undo)
+	h.add_child(undo_button)
+	redo_button = _ibtn("redo", "", _redo)
+	h.add_child(redo_button)
+	history_menu = MenuButton.new()
+	history_menu.icon = Icons.tex("history")
+	history_menu.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	history_menu.flat = false
+	history_menu.custom_minimum_size = Vector2(48, 48)
+	history_menu.get_popup().add_theme_font_size_override("font_size", 18)
+	history_menu.about_to_popup.connect(_fill_history_menu)
+	history_menu.get_popup().id_pressed.connect(_history_goto)
+	h.add_child(history_menu)
 	h.add_child(_spacer())
 	var group := ButtonGroup.new()
 	for m in MODES:
@@ -297,12 +391,11 @@ func _build_outliner() -> Control:
 	var ai := _ibtn("sparkle", tr("AI_BUTTON"), _open_ai, false, Icons.YELLOW)
 	ai.add_theme_color_override("font_color", Icons.YELLOW)
 	v.add_child(ai)
-	outliner = ItemList.new()
+	outliner = ElementList.new()
 	outliner.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	outliner.add_theme_font_size_override("font_size", 18)
-	outliner.fixed_icon_size = Vector2i(24, 24)
-	outliner.add_theme_constant_override("icon_margin", 8)
-	outliner.item_selected.connect(func(i): _select(outliner.get_item_metadata(i)))
+	outliner.picked.connect(_select)
+	outliner.lock_pressed.connect(_toggle_lock)
+	outliner.double_tapped.connect(func(id): _select(id); _frame(id))
 	v.add_child(outliner)
 	var row := HBoxContainer.new()
 	var dup := _btn(tr("DUPLICATE"), _duplicate_selected)
@@ -358,6 +451,7 @@ func _build_viewport() -> Control:
 	hint_label = Label.new()
 	hint_label.position = Vector2(14, 10)
 	hint_label.add_theme_font_size_override("font_size", 15)
+	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
 	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	area.add_child(hint_label)
@@ -370,16 +464,103 @@ func _build_viewport() -> Control:
 	status_label.add_theme_font_size_override("font_size", 16)
 	status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	area.add_child(status_label)
+	# canto de baixo, vista livre: levar a vista até o selecionado e pôr a câmera na vista atual
+	corner_box = HBoxContainer.new()
+	corner_box.add_theme_constant_override("separation", 8)
+	_pin_bottom_right(corner_box)
+	frame_button = _ibtn("target", tr("FRAME"), func(): _frame(selected_id))
+	corner_box.add_child(frame_button)
 	camera_here_button = _ibtn("pin", tr("CAMERA_HERE"), _camera_here)
-	camera_here_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	camera_here_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	camera_here_button.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	camera_here_button.offset_left = -14
-	camera_here_button.offset_right = -14
-	camera_here_button.offset_top = -14
-	camera_here_button.offset_bottom = -14
-	area.add_child(camera_here_button)
+	corner_box.add_child(camera_here_button)
+	area.add_child(corner_box)
+	# canto de baixo, vista da câmera: o que os dedos movem (os objetos ou a própria câmera)
+	pilot_bar = PanelContainer.new()
+	pilot_bar.add_theme_stylebox_override("panel", _pill_box(Color(0.09, 0.1, 0.12, 0.9)))
+	_pin_bottom_right(pilot_bar)
+	var ph := HBoxContainer.new()
+	ph.add_theme_constant_override("separation", 8)
+	var pl := Label.new()
+	pl.text = tr("FINGERS_MOVE")
+	pl.add_theme_font_size_override("font_size", 15)
+	ph.add_child(pl)
+	var pg := ButtonGroup.new()
+	for key in ["objects", "camera"]:
+		var b := _ibtn("box" if key == "objects" else "camera", tr("FINGERS_" + key.to_upper()), func(): _set_pilot(key == "camera"), true)
+		b.button_group = pg
+		b.button_pressed = key == "objects"
+		pilot_buttons[key] = b
+		ph.add_child(b)
+	pilot_bar.add_child(ph)
+	pilot_bar.visible = false
+	area.add_child(pilot_bar)
+	# monitor: o que a câmera que grava vê, enquanto se trabalha na vista livre
+	pip_box = PanelContainer.new()
+	pip_box.add_theme_stylebox_override("panel", _pill_box(Color(0.05, 0.05, 0.06, 0.95), 8.0, Color(1, 1, 1, 0.28), 6.0))
+	pip_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	pip_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	pip_box.offset_left = -12
+	pip_box.offset_right = -12
+	pip_box.offset_top = 12
+	pip_box.offset_bottom = 12
+	pip_box.gui_input.connect(_on_pip_input)
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 3)
+	pv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pip_view = TextureRect.new()
+	pip_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pip_view.stretch_mode = TextureRect.STRETCH_SCALE
+	pip_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pip_view.custom_minimum_size = Vector2(288, 162)
+	pip_viewport = SubViewport.new()
+	pip_viewport.size = Vector2i(576, 324)
+	pip_viewport.msaa_3d = Viewport.MSAA_2X
+	pip_view.add_child(pip_viewport)
+	pip_cam = Camera3D.new()
+	pip_cam.cull_mask = 1   # sem a camada dos auxiliares de edição
+	pip_cam.keep_aspect = Camera3D.KEEP_WIDTH
+	pip_cam.near = 0.05
+	pip_viewport.add_child(pip_cam)
+	pip_view.texture = pip_viewport.get_texture()
+	pv.add_child(pip_view)
+	pip_label = Label.new()
+	pip_label.add_theme_font_size_override("font_size", 13)
+	pip_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
+	pip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pv.add_child(pip_label)
+	pip_box.add_child(pv)
+	area.add_child(pip_box)
+	# aviso rápido no alto, à esquerda (desfeito, refeito, dicas)
+	toast_box = PanelContainer.new()
+	toast_box.add_theme_stylebox_override("panel", _pill_box(Color(0.09, 0.1, 0.12, 0.94), 16.0))
+	toast_box.position = Vector2(12, 66)   # logo abaixo da dica, longe do monitor
+	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_label = Label.new()
+	toast_label.add_theme_font_size_override("font_size", 16)
+	toast_box.add_child(toast_label)
+	toast_box.visible = false
+	area.add_child(toast_box)
 	return area
+
+
+func _pin_bottom_right(c: Control) -> void:
+	c.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	c.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	c.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	c.offset_left = -14
+	c.offset_right = -14
+	c.offset_top = -14
+	c.offset_bottom = -14
+
+
+func _pill_box(bg: Color, radius := 10.0, border := Color.TRANSPARENT, margin := 10.0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(int(radius))
+	sb.set_content_margin_all(margin)
+	if border.a > 0.0:
+		sb.set_border_width_all(1)
+		sb.border_color = border
+	return sb
 
 
 func _build_inspector_panel() -> Control:
@@ -441,8 +622,9 @@ func _build_timeline() -> Control:
 	duration_spin.custom_minimum_size = Vector2(110, 48)
 	duration_spin.value_changed.connect(_on_duration)
 	row.add_child(duration_spin)
-	row.add_child(_ibtn("zoom_out", "", func(): _tl_set_zoom(tl_zoom / 1.6)))
-	row.add_child(_ibtn("zoom_in", "", func(): _tl_set_zoom(tl_zoom * 1.6)))
+	row.add_child(_ibtn("zoom_out", "", func(): _tl_zoom_step(1.0 / 1.5)))
+	row.add_child(_ibtn("fit", "", _tl_fit))
+	row.add_child(_ibtn("zoom_in", "", func(): _tl_zoom_step(1.5)))
 
 	tracks_view = Control.new()
 	tracks_view.custom_minimum_size = Vector2(0, TL_RULER_H + TL_CLIP_H + TL_ROWS * TL_ROW_H + 4)
@@ -512,29 +694,211 @@ func _look(el: Dictionary, from: Vector3, to: Vector3) -> void:
 
 
 func _changed() -> void:
+	status_label.text = ""   # o aviso da última gravação sai quando o trabalho continua
 	save_timer.start()
+	hist_timer.start()   # junta as mudanças de um mesmo gesto num passo só do histórico
+
+
+# ---------------------------------------------------------------- desfazer e refazer
+
+func _history_ctx() -> Dictionary:
+	var clips: Array = Project.data.get("sequence", {}).get("clips", [])
+	return {"clip": clips[sel_clip].get("id", "") if sel_clip >= 0 and sel_clip < clips.size() else "", "time": time}
+
+
+## Há um dedo na tela? (com folga: um toque que nunca "soltou" não trava o histórico para sempre)
+func _gesture_active() -> bool:
+	return (not touches.is_empty() or not tl_touches.is_empty()) and Time.get_ticks_msec() - last_touch_ms < 3000
+
+
+## Fecha as mudanças pendentes num passo do histórico. Um gesto inteiro vira um passo só.
+func _history_commit() -> void:
+	if _gesture_active():
+		hist_timer.start()
+		return
+	hist_timer.stop()
+	if history.commit(Project.data, _history_ctx()):
+		_refresh_history_buttons()
+
+
+func _history_gesture_end() -> void:
+	if not hist_timer.is_stopped():
+		_history_commit()
+
+
+func _refresh_history_buttons() -> void:
+	undo_button.disabled = not history.can_undo()
+	redo_button.disabled = not history.can_redo()
+
+
+func _hist_text(label: Array) -> String:
+	var s := tr(label[0])
+	return s % label[1] if "%s" in s else s
+
+
+func _undo() -> void:
+	if recorder.recording:
+		return
+	hist_timer.stop()
+	history.commit(Project.data, _history_ctx())
+	var step := history.undo()
+	if step.is_empty():
+		_toast(tr("HIST_NOTHING_UNDO"))
+		return
+	_history_apply(step, tr("HIST_UNDONE") % _hist_text(step.label))
+
+
+func _redo() -> void:
+	if recorder.recording:
+		return
+	hist_timer.stop()
+	history.commit(Project.data, _history_ctx())
+	var step := history.redo()
+	if step.is_empty():
+		_refresh_history_buttons()
+		_toast(tr("HIST_NOTHING_REDO"))
+		return
+	_history_apply(step, tr("HIST_REDONE") % _hist_text(step.label))
+
+
+func _fill_history_menu() -> void:
+	hist_timer.stop()
+	if history.commit(Project.data, _history_ctx()):
+		_refresh_history_buttons()
+	var pm := history_menu.get_popup()
+	pm.clear()
+	var first: int = max(history.steps.size() - 25, 0)
+	for i in range(history.steps.size() - 1, first - 1, -1):
+		pm.add_radio_check_item(_hist_text(history.steps[i].label), i)
+		pm.set_item_checked(pm.get_item_index(i), i == history.index)
+
+
+func _history_goto(i: int) -> void:
+	hist_timer.stop()
+	var step := history.go_to(i)
+	if not step.is_empty():
+		_history_apply(step, tr("HIST_BACK_TO") % _hist_text(step.label))
+
+
+## Troca o projeto pelo estado do passo e reabre o editor no mesmo lugar, quando ele ainda existe.
+func _history_apply(step: Dictionary, message: String) -> void:
+	playing = false
+	play_button.icon = Icons.tex("play")
+	var here: String = _history_ctx().clip
+	var old_project: String = Project.data.get("id", "")
+	Project.data = step.data
+	if Project.data.get("id", "") != old_project:
+		tl_pps = 0.0
+	var clips: Array = Project.data.get("sequence", {}).get("clips", [])
+	var idx := -1
+	for i in clips.size():
+		if clips[i].get("id", "") == here:
+			idx = i
+	if idx < 0:
+		# a cena em que eu estava não existe nesse ponto: volta para a que estava aberta lá
+		for i in clips.size():
+			if clips[i].get("id", "") == step.ctx.get("clip", ""):
+				idx = i
+		time = float(step.ctx.get("time", 0.0))
+	sel_clip = idx
+	if idx >= 0:
+		Project.select_take(clips[idx].takeId)
+	else:
+		Project.select_take(Project.data.scenes[0].takes[0].id)
+	_rebuild_all()
+	save_timer.start()
+	_refresh_history_buttons()
+	_toast(message)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event.pressed or event.echo:
+		return
+	if event.is_command_or_control_pressed() and event.keycode == KEY_Z:
+		if event.shift_pressed:
+			_redo()
+		else:
+			_undo()
+		get_viewport().set_input_as_handled()
+	elif event.is_command_or_control_pressed() and event.keycode == KEY_Y:
+		_redo()
+		get_viewport().set_input_as_handled()
+	elif event.keycode == KEY_SPACE:
+		_toggle_play()
+		get_viewport().set_input_as_handled()
+
+
+## Aviso curto no alto da área 3D, que some sozinho.
+func _toast(text: String) -> void:
+	toast_label.text = text
+	toast_box.visible = true
+	toast_box.modulate.a = 1.0
+	toast_box.reset_size()
+	if toast_tween:
+		toast_tween.kill()
+	toast_tween = create_tween()
+	toast_tween.tween_interval(clamp(1.4 + text.length() * 0.04, 2.0, 5.0))   # textos longos ficam mais tempo
+	toast_tween.tween_property(toast_box, "modulate:a", 0.0, 0.4)
+	toast_tween.tween_callback(func(): toast_box.visible = false)
+
+
+func _open_help() -> void:
+	if help_panel == null:
+		help_panel = PopupPanel.new()
+		help_panel.wrap_controls = true
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 12)
+		var head := HBoxContainer.new()
+		var title := Label.new()
+		title.text = tr("MENU_HELP")
+		title.add_theme_font_size_override("font_size", 22)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(title)
+		head.add_child(_ibtn("close", "", func(): help_panel.hide()))
+		v.add_child(head)
+		for key in ["HELP_VIEW", "HELP_SELECT", "HELP_CAMERA", "HELP_UNDO", "HELP_TIMELINE", "HELP_LIST"]:
+			var l := Label.new()
+			l.text = tr(key)
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.custom_minimum_size = Vector2(580, 0)
+			v.add_child(l)
+		help_panel.add_child(v)
+		add_child(help_panel)
+	help_panel.popup_centered()
 
 
 func _on_main_menu(id: int) -> void:
 	match id:
+		2:
+			DirAccess.make_dir_recursive_absolute(SAVE_PATH.get_base_dir())
+			_toast(tr("SAVED") if Project.save_to(SAVE_PATH) == OK else tr("SAVE_FAILED"))
+			return
+		4:
+			pip_enabled = not pip_enabled
+			main_menu.set_item_checked(main_menu.get_item_index(4), pip_enabled)
+			_apply_view()
+			return
+		5:
+			_open_help()
+			return
 		0:
 			Project.new_project(tr("UNTITLED"))
 			Project.current_take().duration = 5.0
 			var cam := Project.add_element({"kind": "camera", "title": tr("CAMERA") + " A", "props": {"lens": 35.0}})
 			_look(cam, Vector3(0, 1.6, 5), Vector3(0, 1, 0))
 			Project.current_take().activeCameraId = cam.id
-			selected_id = ""
 		1:
 			load_demo()
 		3:
 			SampleRaffi.build()
-			selected_id = ""
-		2:
-			DirAccess.make_dir_recursive_absolute(SAVE_PATH.get_base_dir())
-			status_label.text = tr("SAVED") if Project.save_to(SAVE_PATH) == OK else tr("SAVE_FAILED")
+	# trocou de projeto: dá para voltar ao anterior com Desfazer
+	selected_id = ""
 	time = 0.0
+	sel_clip = -1
+	tl_pps = 0.0
 	_rebuild_all()
 	_changed()
+	_toast(tr("PROJECT_REPLACED"))
 
 
 func _rebuild_all() -> void:
@@ -555,29 +919,69 @@ const KIND_ICON := {"camera": "camera", "light": "light", "character": "person",
 
 
 func _refresh_outliner() -> void:
-	outliner.clear()
+	var rows := []
 	var active: Dictionary = Project.active_camera()
 	for el in Project.current_take().elements:
 		# câmera que grava fica vermelha; losango amarelo no canto = elemento animado
 		var recording_cam: bool = el.kind == "camera" and el.id == active.get("id", "")
 		var animated: bool = not Project.keys_for(el.id).is_empty()
-		var icon := Icons.tex(KIND_ICON.get(el.kind, "box"), Icons.RED if recording_cam else Icons.DEFAULT_COLOR, animated)
-		var i := outliner.add_item(el.get("title", "?"), icon)
-		outliner.set_item_metadata(i, el.id)
-		if el.id == selected_id:
-			outliner.select(i)
+		rows.append({
+			"id": el.id, "title": el.get("title", "?"),
+			"icon": Icons.tex(KIND_ICON.get(el.kind, "box"), Icons.RED if recording_cam else Icons.DEFAULT_COLOR, animated),
+			"locked": el.get("locked", false), "can_lock": el.kind in ["object", "character"],
+		})
+	outliner.set_rows(rows, selected_id)
 
 
 func _select(id: String) -> void:
+	if view_camera and cam_pilot and id != Project.active_camera().get("id", ""):
+		# escolheu outra coisa para mexer: os dedos voltam a mover os objetos e a câmera fica parada
+		cam_pilot = false
+		pilot_buttons.objects.set_pressed_no_signal(true)
+		pilot_buttons.camera.set_pressed_no_signal(false)
+		_update_hint()
+		if id != "":
+			_toast(tr("CAM_NOW_LOCKED"))
 	selected_id = id
 	world.show_selection(id)
-	for i in outliner.item_count:
-		if outliner.get_item_metadata(i) == id:
-			outliner.select(i)
-	if id == "":
-		outliner.deselect_all()
+	_sync_gizmos()
+	outliner.select(id)
 	_refresh_inspector()
 	_refresh_timeline()
+
+
+## Travar: o toque na cena não seleciona nem move o elemento (continua editável pela lista).
+func _toggle_lock(id: String) -> void:
+	var el := Project.find_element(id)
+	if el.is_empty():
+		return
+	el.locked = not el.get("locked", false)
+	world.nodes[id].set_meta("locked", el.locked)
+	_refresh_outliner()
+	if id == selected_id:
+		_refresh_inspector()
+	_changed()
+
+
+## Leva a vista livre até o elemento (ou até a cena toda, sem seleção). Não mexe no filme.
+func _frame(id: String) -> void:
+	if view_camera:
+		return
+	var box := AABB()
+	var first := true
+	for eid in world.nodes:
+		var n: Node3D = world.nodes[eid]
+		# sem seleção, o cenário travado (mar, céu) não entra na conta de "a cena toda"
+		if (id != "" and eid != id) or (id == "" and n.get_meta("locked", false)):
+			continue
+		var b := SceneWorld.world_aabb(n)
+		box = b if first else box.merge(b)
+		first = false
+	if first:
+		return
+	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(orbit, "pivot", box.get_center(), 0.3)
+	tw.tween_property(orbit, "distance", clamp(box.size.length() * 1.3 + 1.2, 1.5, 80.0), 0.3)
 
 
 func _add(what: String) -> void:
@@ -686,14 +1090,14 @@ func _add_parts(title: String, parts: Array, prompt: String) -> void:
 		"pos": Anim.arr(front), "rot": [0, 0, 0], "scale": [1, 1, 1], "props": {"parts": parts, "prompt": prompt}})
 	_rebuild_all()
 	_select(el.id)
-	status_label.text = tr("AI_ADDED") % title
+	_toast(tr("AI_ADDED") % title)
 	_changed()
 
 
 func _import_file(path: String) -> void:
 	var bytes := FileAccess.get_file_as_bytes(path)
 	if bytes.is_empty():
-		status_label.text = tr("IMPORT_FAILED") + ": " + path.get_file()
+		_toast(tr("IMPORT_FAILED") + ": " + path.get_file())
 		return
 	DirAccess.make_dir_recursive_absolute("user://assets")
 	var dest := "user://assets/%s.%s" % [Project.uid(), path.get_extension().to_lower()]
@@ -702,7 +1106,7 @@ func _import_file(path: String) -> void:
 	f.close()
 	var r := GltfLoader.load_file(ProjectSettings.globalize_path(dest))
 	if r.error != "":
-		status_label.text = r.error
+		_toast(r.error)
 		return
 	var root: Node3D = r.root
 	var count := 0
@@ -716,7 +1120,7 @@ func _import_file(path: String) -> void:
 			"props": {"path": dest, "node": String(c.name)}})
 		count += 1
 	root.free()
-	status_label.text = tr("IMPORTED") % [count, path.get_file()]
+	_toast(tr("IMPORTED") % [count, path.get_file()])
 	_rebuild_all()
 	_changed()
 
@@ -763,7 +1167,7 @@ func _refresh_inspector() -> void:
 		var lock := CheckButton.new()
 		lock.text = tr("LOCKED")
 		lock.button_pressed = el.get("locked", false)
-		lock.toggled.connect(func(on): el.locked = on; world.nodes[el.id].set_meta("locked", on); _changed())
+		lock.toggled.connect(func(on): el.locked = on; world.nodes[el.id].set_meta("locked", on); _refresh_outliner(); _changed())
 		inspector.add_child(lock)
 	if el.kind != "camera" and not el.get("shape", "") in ["parts", "glb"]:
 		_section(tr("COLOR"))
@@ -840,8 +1244,9 @@ func _camera_fields(el: Dictionary, v: Dictionary) -> void:
 	use.disabled = active
 	use.toggled.connect(func(_on): _make_active(el))
 	inspector.add_child(use)
-	inspector.add_child(_btn(tr("LOOK_THROUGH"), func(): _make_active(el); view_camera = true; _apply_view()))
-	inspector.add_child(_ibtn("pin", tr("CAMERA_HERE"), _camera_here))
+	if not view_camera:
+		inspector.add_child(_btn(tr("LOOK_THROUGH"), func(): _make_active(el); view_camera = true; _apply_view(); _refresh_inspector()))
+		inspector.add_child(_ibtn("pin", tr("CAMERA_HERE"), _camera_here))
 
 
 func _make_active(el: Dictionary) -> void:
@@ -899,7 +1304,7 @@ func _commit(el: Dictionary, change: Dictionary, refresh_inspector := true) -> v
 			# primeira mudança fora do início: guarda onde estava em 0 s e anima até aqui
 			keys = Project.keys_for(el.id, true)
 			Anim.set_key(keys, _key_from(el, Anim.sample(el, [], 0.0), 0.0))
-			status_label.text = tr("AUTO_KEY_CREATED") % [el.get("title", ""), time]
+			_toast(tr("AUTO_KEY_CREATED") % [el.get("title", ""), time])
 			_refresh_outliner()
 		Anim.set_key(keys, _key_from(el, v))
 		tracks_view.queue_redraw()
@@ -1107,6 +1512,7 @@ func _seq_export() -> void:
 	playing = false
 	play_button.icon = Icons.tex("play")
 	record_button.disabled = true
+	_pip_off()
 	var path := OS.get_user_data_dir().path_join("filme_%d.mp4" % Time.get_unix_time_from_system())
 	recorder.record(sub_viewport, _seq_apply, _seq_total(), 30, path, Recorder.output_size(aspect, 1080))
 
@@ -1130,7 +1536,7 @@ func _scene_add(where: String) -> void:
 	sel_clip = i
 	time = 0.0
 	_film_changed()
-	status_label.text = tr("SCENE_ADDED") % (i + 1)
+	_toast(tr("SCENE_ADDED") % (i + 1))
 
 
 func _scene_duplicate() -> void:
@@ -1145,7 +1551,7 @@ func _scene_duplicate() -> void:
 func _scene_delete() -> void:
 	var clips := _clips()
 	if clips.size() <= 1:
-		status_label.text = tr("SCENE_LAST")
+		_toast(tr("SCENE_LAST"))
 		return
 	var gone: Dictionary = clips[sel_clip]
 	clips.remove_at(sel_clip)
@@ -1161,7 +1567,7 @@ func _scene_delete() -> void:
 func _seq_split() -> void:
 	var c := _cur_clip()
 	if time <= float(c["in"]) + 0.1 or time >= float(c.out) - 0.1:
-		status_label.text = tr("SEQ_SPLIT_HINT")
+		_toast(tr("SEQ_SPLIT_HINT"))
 		return
 	var cut := snappedf(time, 0.01)
 	_clips().insert(sel_clip + 1, {"id": Project.uid(), "takeId": c.takeId, "in": cut, "out": c.out})
@@ -1195,6 +1601,7 @@ func _on_duration(val: float) -> void:
 	if _updating_ui:
 		return
 	_clip_set_out(_cur_clip(), float(_cur_clip()["in"]) + val)
+	_tl_autofit()
 	_scrub(time)
 	_changed()
 
@@ -1207,6 +1614,7 @@ func _clip_set_out(c: Dictionary, out: float) -> void:
 
 
 func _refresh_timeline() -> void:
+	_tl_autofit()
 	_updating_ui = true
 	duration_spin.value = _clip_len(_cur_clip())
 	_updating_ui = false
@@ -1224,8 +1632,59 @@ func _tl_area_w() -> float:
 	return max(tracks_view.size.x - _tl_x0() - 14.0, 10.0)
 
 
+func _tl_pps_min() -> float:
+	return max(_tl_area_w() * 0.25 / max(_seq_total(), 0.5), 1.5)
+
+
+## Pixels por segundo. Fica fixo enquanto se edita: ao esticar uma cena, a borda acompanha o dedo
+## em vez de a régua inteira encolher. Só muda por pinça, pelos botões de lupa ou ao ajustar.
 func _tl_pps() -> float:
-	return _tl_area_w() * tl_zoom / max(_seq_total(), 0.01)
+	if tl_pps <= 0.0:
+		if tracks_view.size.x < 80.0:
+			return 60.0   # ainda sem tamanho na tela
+		# o filme inteiro em 80% da largura: sobra espaço à direita para esticar e criar cenas
+		tl_pps = clamp(_tl_area_w() * 0.8 / max(_seq_total(), 0.5), _tl_pps_min(), TL_PPS_MAX)
+		tl_scroll = 0.0
+	return tl_pps
+
+
+## Mostra o filme inteiro e volta a acompanhar o tamanho dele (até o próximo zoom manual).
+func _tl_fit() -> void:
+	tl_auto_fit = true
+	tl_pps = 0.0
+	_tl_pps()
+	tracks_view.queue_redraw()
+
+
+## Enquanto o usuário não deu zoom por conta própria, o filme continua cabendo na tela quando
+## cresce ou encolhe. Nunca no meio de um arrasto: a escala só muda depois de soltar o dedo.
+func _tl_autofit() -> void:
+	if not tl_auto_fit or tl_mode != "" or not tl_touches.is_empty() or tracks_view.size.x < 80.0:
+		return
+	var ideal: float = clamp(_tl_area_w() * 0.8 / max(_seq_total(), 0.5), _tl_pps_min(), TL_PPS_MAX)
+	if abs(ideal - tl_pps) > 0.5:
+		tl_pps = ideal
+		tl_scroll = 0.0
+
+
+## Muda o zoom mantendo parado o tempo que está em anchor_x (o ponto entre os dedos).
+func _tl_set_pps(v: float, anchor_x: float) -> void:
+	tl_auto_fit = false
+	var x: float = clamp(anchor_x, _tl_x0(), _tl_x0() + _tl_area_w()) - _tl_x0()
+	var ft := tl_scroll + x / _tl_pps()
+	tl_pps = clamp(v, _tl_pps_min(), TL_PPS_MAX)
+	tl_scroll = ft - x / tl_pps
+	_tl_clamp_scroll()
+	tracks_view.queue_redraw()
+
+
+func _tl_zoom_step(f: float) -> void:
+	_tl_set_pps(_tl_pps() * f, _tl_fx(_film_t()))
+
+
+func _tl_clamp_scroll() -> void:
+	var visible_s := _tl_area_w() / _tl_pps()
+	tl_scroll = clamp(tl_scroll, 0.0, max(_seq_total() - visible_s * 0.5, 0.0))
 
 
 ## x na tela de um tempo do filme, e o inverso.
@@ -1242,22 +1701,18 @@ func _tl_x(t: float) -> float:
 	return _tl_fx(_clip_start(sel_clip) + t - float(_cur_clip()["in"]))
 
 
-func _tl_set_zoom(z: float) -> void:
-	tl_zoom = clamp(z, 1.0, 24.0)
-	tl_scroll = _film_t() - _tl_area_w() / _tl_pps() * 0.5
-	_tl_follow()
-	tracks_view.queue_redraw()
-
-
-## Mantém o cursor à vista quando a linha do tempo está ampliada.
+## Mantém o cursor à vista: quando ele passa da borda, a linha do tempo "vira a página".
 func _tl_follow() -> void:
 	var visible_s := _tl_area_w() / _tl_pps()
 	var ft := _film_t()
-	if ft < tl_scroll:
-		tl_scroll = ft
-	elif ft > tl_scroll + visible_s:
-		tl_scroll = ft - visible_s
-	tl_scroll = clamp(tl_scroll, 0.0, max(_seq_total() - visible_s, 0.0))
+	if ft < tl_scroll or ft > tl_scroll + visible_s:
+		tl_scroll = ft - visible_s * 0.1
+	_tl_clamp_scroll()
+
+
+## Bloco "+" logo depois da última cena: toque cria a próxima cena.
+func _tl_plus_rect() -> Rect2:
+	return Rect2(_tl_fx(_seq_total()) + 8.0, TL_RULER_H + 3.0, 50.0, TL_CLIP_H - 8.0)
 
 
 ## Trilhas mostradas: o selecionado e tudo que tem keyframes (na ordem da cena).
@@ -1286,21 +1741,22 @@ func _draw_timeline() -> void:
 	var w := c.size.x
 	var clips := _clips()
 	var pps := _tl_pps()
+	var total := _seq_total()
 	var rows_y := TL_RULER_H + TL_CLIP_H
 	c.draw_rect(Rect2(0, 0, w, c.size.y), Color("#1b1e24"))
-	# régua em segundos do filme
+	# régua em segundos do filme; depois do fim ela continua mais apagada (espaço livre para esticar)
 	var step := 0.5
 	for s in [0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0]:
 		step = s
 		if s * pps >= 56.0:
 			break
 	var t: float = floor(tl_scroll / step) * step
-	while t <= _seq_total() + 0.001:
+	var t_end := tl_scroll + _tl_area_w() / pps
+	while t <= t_end + 0.001:
 		var x := _tl_fx(t)
-		if x > w:
-			break
-		c.draw_line(Vector2(x, TL_RULER_H - 9), Vector2(x, TL_RULER_H), Color(1, 1, 1, 0.3), 1)
-		c.draw_string(font, Vector2(x + 4, 15), ("%ds" % int(t)) if step >= 1.0 else ("%.1fs" % t), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.5))
+		var a := 1.0 if t <= total + 0.001 else 0.45
+		c.draw_line(Vector2(x, TL_RULER_H - 9), Vector2(x, TL_RULER_H), Color(1, 1, 1, 0.3 * a), 1)
+		c.draw_string(font, Vector2(x + 4, 15), ("%ds" % int(t)) if step >= 1.0 else ("%.1fs" % t), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.5 * a))
 		t += step
 	# cenas
 	var acc := 0.0
@@ -1322,6 +1778,17 @@ func _draw_timeline() -> void:
 			# a área dos keyframes fica embaixo da cena selecionada
 			c.draw_rect(Rect2(rect.position.x, rows_y, rect.size.x, TL_ROWS * TL_ROW_H), Color(col, 0.16))
 		acc += d
+	# bloco "+": nova cena no fim do filme
+	var plus := _tl_plus_rect()
+	var pb := StyleBoxFlat.new()
+	pb.bg_color = Color(1, 1, 1, 0.06)
+	pb.set_corner_radius_all(7)
+	pb.set_border_width_all(1)
+	pb.border_color = Color(1, 1, 1, 0.3)
+	c.draw_style_box(pb, plus)
+	var pc := plus.get_center()
+	c.draw_line(pc - Vector2(9, 0), pc + Vector2(9, 0), Color(1, 1, 1, 0.8), 2.5)
+	c.draw_line(pc - Vector2(0, 9), pc + Vector2(0, 9), Color(1, 1, 1, 0.8), 2.5)
 	if tl_mode == "clip" and tl_moved and tl_drop >= 0:
 		var dx := _tl_fx(_clip_start(tl_drop))
 		c.draw_line(Vector2(dx, TL_RULER_H), Vector2(dx, rows_y), Color("#ffd166"), 4)
@@ -1359,6 +1826,11 @@ func _draw_timeline() -> void:
 	if rows.is_empty():
 		c.draw_string(font, Vector2(10, rows_y + 19), tr("KEYS_LABEL"), HORIZONTAL_ALIGNMENT_LEFT, TL_LABEL_W - 16, 14, Color(1, 1, 1, 0.4))
 		c.draw_string(font, Vector2(_tl_x0() + 10, rows_y + 44), tr("TRACKS_HINT"), HORIZONTAL_ALIGNMENT_LEFT, _tl_area_w() - 20, 14, Color(1, 1, 1, 0.45))
+	# barra de rolagem: que trecho do filme está à vista
+	var visible_s := _tl_area_w() / pps
+	if visible_s < total or tl_scroll > 0.0:
+		var span: float = max(total, tl_scroll + visible_s)
+		c.draw_rect(Rect2(_tl_x0() + _tl_area_w() * tl_scroll / span, c.size.y - 3, _tl_area_w() * min(visible_s / span, 1.0), 3), Color(1, 1, 1, 0.3))
 
 
 func _clip_box(col: Color, selected: bool) -> StyleBoxFlat:
@@ -1378,58 +1850,145 @@ func _clip_at(x: float) -> int:
 	return _seq_locate(ft)[0]
 
 
+## Toques na linha do tempo. Um dedo: cursor, cena, bordas e keyframes. Dois dedos: zoom (pinça)
+## e rolagem; toque rápido de 2 dedos desfaz e de 3 refaz, como na área 3D.
 func _on_tl_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+	if recorder.recording:
+		return
+	var now := Time.get_ticks_msec()
+	if event is InputEventScreenTouch:
+		last_touch_ms = now
 		if event.pressed:
-			_tl_press(event.position)
-		elif tl_mode != "":
-			_tl_release(event.position)
-	elif event is InputEventMouseMotion and tl_mode != "":
-		_tl_drag(event.position)
+			if tl_touches.is_empty():
+				tl_touch_ms = now
+				tl_any_moved = false
+				tl_max_touches = 0
+			tl_touches[event.index] = event.position
+			tl_max_touches = max(tl_max_touches, tl_touches.size())
+			if tl_touches.size() == 1:
+				_tl_press(event.position)
+			elif tl_touches.size() == 2:
+				# chegou o segundo dedo: larga o gesto de um dedo (nada mudou ainda) e passa a zoom/rolagem
+				tl_mode = ""
+				tl_drop = -1
+				tl_key = {}
+				var pts := tl_touches.values()
+				tl_p_active = false
+				tl_p_cx0 = (pts[0].x + pts[1].x) * 0.5
+				tl_p_dist0 = pts[0].distance_to(pts[1])
+		else:
+			tl_touches.erase(event.index)
+			if event.canceled:
+				tl_any_moved = true   # o sistema interrompeu o toque: não vale como toque nem como desfazer
+				tl_started = true
+			if tl_touches.is_empty():
+				if tl_max_touches == 1:
+					_tl_release(event.position)
+				elif not tl_any_moved and now - tl_touch_ms < 350:
+					if tl_max_touches == 2:
+						_undo()
+					elif tl_max_touches == 3:
+						_redo()
+				tl_mode = ""
+				tracks_view.queue_redraw()
+				_history_gesture_end()
+	elif event is InputEventScreenDrag:
+		last_touch_ms = now
+		tl_touches[event.index] = event.position
+		if tl_touches.size() >= 2:
+			_tl_pinch()
+		elif tl_max_touches == 1:
+			_tl_drag(event.position)
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_tl_set_pps(_tl_pps() * 1.15, event.position.x)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_tl_set_pps(_tl_pps() / 1.15, event.position.x)
+	elif event is InputEventMagnifyGesture:
+		_tl_set_pps(_tl_pps() * event.factor, event.position.x)
+	elif event is InputEventPanGesture:
+		tl_scroll += event.delta.x * 12.0 / _tl_pps()
+		_tl_clamp_scroll()
+		tracks_view.queue_redraw()
 
 
+## Dois dedos: abrir aproxima, fechar afasta, e os dois juntos para o lado rolam. O tempo que
+## estava entre os dedos continua entre os dedos.
+func _tl_pinch() -> void:
+	var pts := tl_touches.values()
+	var cx: float = (pts[0].x + pts[1].x) * 0.5
+	var dist: float = max(pts[0].distance_to(pts[1]), 1.0)
+	if not tl_p_active:
+		if abs(cx - tl_p_cx0) < 8.0 and abs(dist - tl_p_dist0) < 8.0:
+			return
+		tl_p_active = true
+		tl_any_moved = true
+		tl_auto_fit = false
+		tl_p_cx = cx
+		tl_p_dist = dist
+		return
+	var x0 := _tl_x0()
+	var anchor := tl_scroll + (tl_p_cx - x0) / _tl_pps()
+	tl_pps = clamp(_tl_pps() * dist / tl_p_dist, _tl_pps_min(), TL_PPS_MAX)
+	tl_scroll = anchor - (cx - x0) / tl_pps
+	_tl_clamp_scroll()
+	tl_p_cx = cx
+	tl_p_dist = dist
+	tracks_view.queue_redraw()
+
+
+## Dedo encostou: só decide o que ele pegou. Nada muda até arrastar ou soltar, para que o começo
+## de uma pinça (um dedo chega antes do outro) não mova o cursor nem apare a cena.
 func _tl_press(pos: Vector2) -> void:
 	tl_key = {}
 	tl_mode = ""
 	tl_moved = false
+	tl_started = false
+	tl_drop = -1
 	tl_press_x = pos.x
+	tl_press_pos = pos
 	var rows_y := TL_RULER_H + TL_CLIP_H
-	var row := int(floor((pos.y - rows_y) / TL_ROW_H))
 	var rows := _track_rows()
-	if pos.y >= rows_y and row >= 0 and row < rows.size() and rows[row].id != selected_id:
-		_select(rows[row].id)
+	var row := int(floor((pos.y - rows_y) / TL_ROW_H)) if pos.y >= rows_y else -1
+	tl_row_id = rows[row].id if row >= 0 and row < rows.size() else ""
 	if pos.x < _tl_x0() - 4:
-		return
-	if pos.y < TL_RULER_H:
+		tl_mode = "label"
+	elif pos.y < TL_RULER_H:
 		tl_mode = "scrub"
-		_film_seek(_tl_ft(pos.x))
 	elif pos.y < rows_y:
 		var xs := _tl_fx(_clip_start(sel_clip))
 		var xe := xs + _clip_len(_cur_clip()) * _tl_pps()
 		var grab: float = min(22.0, (xe - xs) * 0.35)
-		tl_trim0 = _cur_clip().duplicate()
-		if pos.x >= xe - grab and pos.x <= xe + 14:
+		if _tl_plus_rect().has_point(pos):
+			tl_mode = "add"
+		elif pos.x >= xe - grab and pos.x <= xe + 14:
 			tl_mode = "trim_r"
 		elif pos.x >= xs - 14 and pos.x <= xs + grab:
 			tl_mode = "trim_l"
 		else:
 			tl_press_clip = _clip_at(pos.x)
-			if tl_press_clip >= 0:
-				tl_mode = "clip"
+			tl_mode = "clip" if tl_press_clip >= 0 else "scrub"
 	else:
-		if row >= 0 and row < rows.size():
-			for k in Project.keys_for(rows[row].id):
-				if abs(_tl_x(float(k.t)) - pos.x) < 16.0 and float(k.t) >= float(_cur_clip()["in"]) - 0.001 and float(k.t) <= float(_cur_clip().out) + 0.001:
+		tl_mode = "scrub"
+		if tl_row_id != "":
+			var cur := _cur_clip()
+			for k in Project.keys_for(tl_row_id):
+				if abs(_tl_x(float(k.t)) - pos.x) < 16.0 and float(k.t) >= float(cur["in"]) - 0.001 and float(k.t) <= float(cur.out) + 0.001:
 					tl_key = k
-		if tl_key.is_empty():
-			tl_mode = "scrub"
-			_film_seek(_tl_ft(pos.x))
-		else:
-			tl_mode = "key"
-			_scrub(float(tl_key.t))
+					tl_mode = "key"
 
 
 func _tl_drag(pos: Vector2) -> void:
+	if not tl_mode in ["scrub", "key", "trim_l", "trim_r", "clip"]:
+		return
+	if not tl_started:
+		if pos.distance_to(tl_press_pos) < 6.0:
+			return
+		tl_started = true
+		tl_any_moved = true
+		tl_trim0 = _cur_clip().duplicate()
+		if tl_row_id != "" and tl_row_id != selected_id:
+			_select(tl_row_id)
 	var c := _cur_clip()
 	var d: float = (pos.x - tl_press_x) / _tl_pps()
 	match tl_mode:
@@ -1439,7 +1998,7 @@ func _tl_drag(pos: Vector2) -> void:
 			# arrastar o losango muda o tempo do keyframe, sem sair da cena
 			var t: float = clamp(snappedf(float(c["in"]) + _tl_ft(pos.x) - _clip_start(sel_clip), 0.05), float(c["in"]), float(c.out))
 			tl_key.t = t
-			Project.keys_for(selected_id).sort_custom(func(a, b): return float(a.t) < float(b.t))
+			Project.keys_for(tl_row_id).sort_custom(func(a, b): return float(a.t) < float(b.t))
 			_scrub(t)
 		"trim_r":
 			_clip_set_out(c, float(tl_trim0.out) + d)
@@ -1468,17 +2027,47 @@ func _tl_drag(pos: Vector2) -> void:
 func _tl_release(pos: Vector2) -> void:
 	var m := tl_mode
 	tl_mode = ""
-	if m == "clip":
+	if not tl_started:
+		# foi um toque, sem arrastar
+		match m:
+			"add":
+				_scene_add_end()
+			"label":
+				if tl_row_id != "":
+					_select(tl_row_id)
+			"key":
+				if tl_row_id != selected_id:
+					_select(tl_row_id)
+				_set_time(float(tl_key.t))
+			"scrub", "clip", "trim_l", "trim_r":
+				var now := Time.get_ticks_msec()
+				if tl_press_pos.y < TL_RULER_H and now - tl_last_tap_ms < 400:
+					_tl_fit()   # toque duplo na régua: o filme inteiro
+				tl_last_tap_ms = now
+				if tl_row_id != "" and tl_row_id != selected_id:
+					_select(tl_row_id)
+				_film_seek(_tl_ft(pos.x))
+	elif m == "clip":
 		if tl_moved and tl_drop >= 0:
 			_clip_move_to(tl_press_clip, tl_drop)
 		else:
 			_film_seek(_tl_ft(pos.x))
-		tl_drop = -1
+	elif m in ["trim_l", "trim_r", "key"]:
+		_changed()
+	tl_drop = -1
 	tl_key = {}
 	_tl_follow()
 	_refresh_timeline()
 	_refresh_inspector()
-	_changed()
+
+
+## Cena nova no fim do filme, continuando de onde a última termina.
+func _scene_add_end() -> void:
+	var last := _clips().size() - 1
+	if sel_clip != last:
+		_enter_clip(last)
+	time = float(_cur_clip().out)
+	_scene_add("after")
 
 
 # ---------------------------------------------------------------- tempo
@@ -1526,6 +2115,11 @@ func _process(delta: float) -> void:
 			_film_seek(ft)
 	if not view_camera:
 		editor_camera.global_transform = orbit.xform()
+	if pip_box.visible:
+		var src: Camera3D = world.cams.get(Project.active_camera().get("id", ""))
+		if src != null:
+			pip_cam.global_transform = src.global_transform
+			pip_cam.fov = src.fov
 	overlay.queue_redraw()
 
 
@@ -1538,7 +2132,9 @@ func _set_mode(m: String) -> void:
 
 func _toggle_view() -> void:
 	view_camera = not view_camera
+	cam_pilot = false
 	_apply_view()
+	_refresh_inspector()
 
 
 func _apply_view() -> void:
@@ -1547,27 +2143,89 @@ func _apply_view() -> void:
 	var cam_el := Project.active_camera()
 	if view_camera and cam_el.is_empty():
 		view_camera = false
-		status_label.text = tr("NO_CAMERA")
+		_toast(tr("NO_CAMERA"))
+	if not view_camera:
+		cam_pilot = false
 	view_button.set_pressed_no_signal(view_camera)
 	var area_size: Vector2 = aspect_box.size
+	var r := Recorder.output_size(aspect, 1080)
+	var ratio := float(r.x) / r.y
 	if view_camera:
-		var r := Recorder.output_size(aspect, 1080)
-		aspect_box.ratio = float(r.x) / r.y
+		aspect_box.ratio = ratio
 		world.cams[cam_el.id].current = true
-		world.set_gizmos_visible(false)
-		pilot.from_xform(world.nodes[cam_el.id].global_transform, 3.0)
+		_pilot_sync()
 	else:
 		aspect_box.ratio = area_size.x / max(area_size.y, 1.0)
 		editor_camera.current = true
-		world.set_gizmos_visible(true)
-		world.show_selection(selected_id)
-	camera_here_button.visible = not view_camera
+	_sync_gizmos()
+	corner_box.visible = not view_camera
+	pilot_bar.visible = view_camera
+	pilot_buttons.objects.set_pressed_no_signal(not cam_pilot)
+	pilot_buttons.camera.set_pressed_no_signal(cam_pilot)
+	# monitor: o que a câmera que grava vê, enquanto se trabalha na vista livre
+	var show_pip := pip_enabled and not view_camera and not cam_el.is_empty()
+	pip_box.visible = show_pip
+	pip_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if show_pip else SubViewport.UPDATE_DISABLED
+	if show_pip:
+		var w := 288.0 if ratio >= 1.0 else 250.0 * ratio
+		pip_view.custom_minimum_size = Vector2(w, w / ratio)
+		pip_viewport.size = Vector2i(int(w * 2.0), int(w / ratio * 2.0))
+		pip_label.text = "%s · %s" % [cam_el.get("title", ""), tr("PIP_TAP")]
+		pip_box.reset_size()
+	# a dica quebra de linha antes de passar por baixo do monitor
+	var hint_w: float = max(aspect_box.size.x - (pip_view.custom_minimum_size.x + 52.0 if show_pip else 28.0), 220.0)
+	hint_label.custom_minimum_size = Vector2(hint_w, 0)
+	hint_label.size = Vector2(hint_w, 0)
 	_update_hint()
+
+
+## Auxiliares de edição: na vista livre aparecem todos; de dentro da câmera só a caixa do
+## selecionado (e nem ela, se o selecionado é a própria câmera por onde se olha).
+func _sync_gizmos() -> void:
+	if view_camera:
+		world.set_gizmos_visible(false, selected_id != "" and selected_id != Project.active_camera().get("id", ""))
+	else:
+		world.set_gizmos_visible(true)
+
+
+func _pip_off() -> void:
+	pip_box.visible = false
+	pip_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+
+## Parte de onde a câmera está agora. Ela pode ter andado com o tempo desde o último gesto;
+## sem isso, o gesto seguinte levaria a câmera de volta para onde ela estava antes.
+func _pilot_sync() -> void:
+	var cam := Project.active_camera()
+	if not cam.is_empty() and world.nodes.has(cam.id):
+		pilot.from_xform(world.nodes[cam.id].global_transform, 3.0)
+
+
+## Na vista da câmera: os dedos movem a câmera (true) ou os objetos, com a câmera parada (false).
+func _set_pilot(on: bool) -> void:
+	cam_pilot = on and view_camera
+	pilot_buttons.objects.set_pressed_no_signal(not cam_pilot)
+	pilot_buttons.camera.set_pressed_no_signal(cam_pilot)
+	if cam_pilot:
+		var cam := Project.active_camera()
+		if selected_id != cam.id:
+			_select(cam.id)
+		_pilot_sync()
+	_sync_gizmos()
+	_update_hint()
+
+
+func _on_pip_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		view_camera = true
+		cam_pilot = false
+		_apply_view()
+		_refresh_inspector()
 
 
 func _update_hint() -> void:
 	if view_camera:
-		hint_label.text = tr("HINT_CAMERA")
+		hint_label.text = tr("HINT_PILOT") if cam_pilot else tr("HINT_CAMERA")
 	else:
 		hint_label.text = tr("HINT_FREE") + " · " + tr("HINT_MODE_" + mode.to_upper())
 
@@ -1582,7 +2240,7 @@ func _camera_here() -> void:
 		return
 	var t := editor_camera.global_transform
 	_commit(el, {"pos": t.origin, "rot": t.basis.get_euler() * 180.0 / PI})
-	status_label.text = tr("CAMERA_PLACED") % el.title
+	_toast(tr("CAMERA_PLACED") % el.title)
 
 
 # ---------------------------------------------------------------- gestos no viewport
@@ -1604,48 +2262,88 @@ func _ground_hit(p: Vector2, y: float):
 	return Plane(Vector3.UP, y).intersects_ray(r[0], r[1])
 
 
+## Toques na área 3D.
+## Um dedo: gira a vista livre, ou move o selecionado se o arrasto começa nele ou numa seta/anel.
+## Dois dedos: arrastam e aproximam (abrir os dedos sempre aproxima).
+## Toque rápido: 1 dedo seleciona, 2 dedos desfazem, 3 dedos refazem.
+## Na vista da câmera, a câmera só anda com os dedos quando "Os dedos movem: Câmera" está ligado.
 func _on_viewport_input(event: InputEvent) -> void:
 	if recorder.recording:
 		return
+	var now := Time.get_ticks_msec()
 	if event is InputEventScreenTouch:
+		last_touch_ms = now
 		if event.pressed:
+			if touches.is_empty():
+				touch_start_ms = now
+				moved = false
+				max_touches = 0
+				two_active = false
 			touches[event.index] = event.position
+			touch_origin[event.index] = event.position
+			max_touches = max(max_touches, touches.size())
 			if touches.size() == 1:
+				drag_index = event.index
 				_begin_one(event.position)
+			elif gesture in ["axis", "object"] and moved:
+				pass   # outro dedo encostou no meio de um arrasto: o arrasto continua
 			elif touches.size() == 2:
 				gesture = "two"
+				active_axis = -1
 				_two_reset()
+			else:
+				gesture = "idle"
 		else:
 			touches.erase(event.index)
+			touch_origin.erase(event.index)
+			if event.canceled:
+				moved = true   # o sistema interrompeu o toque: não vale como toque nem como desfazer
 			if touches.is_empty():
-				if gesture in ["orbit", ""] and not moved and Time.get_ticks_msec() - touch_start_ms < 400:
-					_tap(event.position)
-				if gesture in ["object", "axis"]:
-					_refresh_inspector()
-					_changed()
-				active_axis = -1
+				var was := gesture
 				gesture = ""
-			elif touches.size() == 1:
-				gesture = "orbit_wait"
+				active_axis = -1
+				if not moved and now - touch_start_ms < 350:
+					match max_touches:
+						1:
+							_tap(event.position)
+						2:
+							_undo()
+						3:
+							_redo()
+				elif was in ["object", "axis"] or (view_camera and cam_pilot):
+					_refresh_inspector()
+				_history_gesture_end()
+			elif gesture == "two":
+				gesture = "idle"   # sobrou um dedo: espera soltar, para a vista não dar um salto
 	elif event is InputEventScreenDrag:
+		last_touch_ms = now
 		var last: Vector2 = touches.get(event.index, event.position)
 		touches[event.index] = event.position
-		if event.position.distance_to(touch_start) > 10:
+		if event.position.distance_to(touch_origin.get(event.index, event.position)) > 10.0:
 			moved = true
-		if gesture == "two" and touches.size() >= 2:
-			_two_drag()
+		if gesture == "two":
+			if touches.size() >= 2:
+				_two_drag()
+		elif not moved or event.index != drag_index:
+			pass
 		elif gesture == "axis":
 			_drag_axis(last, event.position)
 		elif gesture == "object":
 			_drag_object(last, event.position)
-		elif gesture == "orbit" and moved:
+		elif gesture == "nav":
 			_orbit(event.position - last)
+		elif gesture == "idle" and max_touches == 1:
+			_locked_hint()
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_pilot_sync()
 			_zoom(0.9)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_pilot_sync()
 			_zoom(1.1)
 	elif event is InputEventMouseMotion:
+		if event.button_mask & (MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE):
+			_pilot_sync()
 		if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 			_orbit(event.relative)
 		elif event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
@@ -1656,33 +2354,46 @@ func _on_viewport_input(event: InputEvent) -> void:
 		_pan(-event.delta * 6.0)
 
 
+## Primeiro dedo encostou: decide o que ele pegou.
 func _begin_one(p: Vector2) -> void:
 	touch_start = p
-	touch_start_ms = Time.get_ticks_msec()
-	moved = false
-	gesture = "orbit"
+	gesture = "nav"
 	active_axis = -1
-	if view_camera or selected_id == "" or not world.nodes.has(selected_id):
+	if view_camera:
+		if cam_pilot:
+			_pilot_sync()
+			return
+		gesture = "idle"   # câmera parada: arrastar no vazio não faz nada
+	var el := Project.find_element(selected_id)
+	if el.is_empty() or not world.nodes.has(selected_id) or el.get("locked", false) or selected_id == _pick_skip():
 		return
 	var h := _gizmo_pick(p)
 	if h >= 0:
 		gesture = "axis"
 		active_axis = h
 		return
+	# Na vista livre o arrasto só pega o selecionado se ele é o que está na frente (senão gira a vista).
+	# De dentro da câmera não há vista para girar: basta o dedo estar sobre o selecionado.
 	var r := _ray(p)
-	if world.pick(r[0], r[1], true) == selected_id:
+	var grabbed: bool = world.hits(selected_id, r[0], r[1]) if view_camera else world.pick(r[0], r[1], true) == selected_id
+	if grabbed:
 		gesture = "object"
 		var node: Node3D = world.nodes[selected_id]
 		drag_plane_y = node.global_position.y
 		drag_last_hit = _ground_hit(p, drag_plane_y)
 
 
+## De dentro da câmera, a própria câmera não pode ser "pega" pelo toque (estamos dentro dela).
+func _pick_skip() -> String:
+	return Project.active_camera().get("id", "") if view_camera else ""
+
+
 func _tap(p: Vector2) -> void:
-	if view_camera:
+	if view_camera and cam_pilot:
 		return
 	# toque num ponto do caminho leva o tempo para aquele keyframe
 	var target := _key_target()
-	if not target.is_empty():
+	if not target.is_empty() and target.id != _pick_skip():
 		var cam := sub_viewport.get_camera_3d()
 		for k in Project.keys_for(target.id):
 			var wp := Anim.v3(k.get("pos", target.get("pos", [0, 0, 0])))
@@ -1690,7 +2401,20 @@ func _tap(p: Vector2) -> void:
 				_set_time(float(k.t))
 				return
 	var r := _ray(p)
-	_select(world.pick(r[0], r[1], true))
+	_select(world.pick(r[0], r[1], not view_camera, _pick_skip()))
+
+
+## Arrastou no vazio com a câmera parada: avisa onde se liga o movimento da câmera.
+func _locked_hint() -> void:
+	var now := Time.get_ticks_msec()
+	if now - lock_hint_ms < 2500:
+		return
+	lock_hint_ms = now
+	_toast(tr("CAM_LOCKED_TIP"))
+	pilot_bar.pivot_offset = pilot_bar.size * 0.5
+	var tw := create_tween()
+	tw.tween_property(pilot_bar, "scale", Vector2(1.12, 1.12), 0.12)
+	tw.tween_property(pilot_bar, "scale", Vector2.ONE, 0.18)
 
 
 # ---------------------------------------------------------------- setas, anéis e caminhos (desenhados por cima da cena)
@@ -1774,17 +2498,23 @@ func _drag_axis(last: Vector2, p: Vector2) -> void:
 
 
 func _draw_overlay() -> void:
-	if view_camera or recorder.recording:
+	if recorder.recording:
 		return
 	var cam := sub_viewport.get_camera_3d()
 	if cam == null:
 		return
-	# caminhos: o do elemento em foco (amarelo, com os pontos) e os das câmeras (azul)
+	var through := _pick_skip()   # a câmera por onde se olha (vazio na vista livre)
+	if view_camera and cam_pilot:
+		# moldura laranja: os dedos estão movendo a câmera
+		var fr := vp_container.get_global_rect()
+		var fo: Vector2 = overlay.get_global_transform().affine_inverse() * fr.position
+		overlay.draw_rect(Rect2(fo, fr.size).grow(-2.0), ACCENT, false, 4.0)
+	# caminhos: o do elemento em foco (amarelo, com os pontos) e, na vista livre, os das câmeras (azul)
 	var target := _key_target()
 	for el in Project.current_take().elements:
 		var keys := Project.keys_for(el.id)
 		var is_target: bool = el.id == target.get("id", "")
-		if keys.size() < 2 or not (is_target or el.kind == "camera"):
+		if keys.size() < 2 or el.id == through or not (is_target or (el.kind == "camera" and not view_camera)):
 			continue
 		var col := Color(1, 0.82, 0.4, 0.9) if is_target else Color(0.3, 0.62, 0.88, 0.8)
 		var pts := PackedVector2Array()
@@ -1805,9 +2535,11 @@ func _draw_overlay() -> void:
 					var here: bool = abs(float(k.t) - time) < Anim.SAME_TIME
 					overlay.draw_circle(_to_screen(kp), 9.0 if here else 7.0, Color.WHITE if here else Color("#ffd166"))
 					overlay.draw_circle(_to_screen(kp), 3.0, Color("#16181d"))
-	# setas de eixo (mover) ou anéis (girar) no selecionado
+	# setas de eixo (mover) ou anéis (girar) no selecionado; travado não tem alça
 	var node: Node3D = world.nodes.get(selected_id)
-	if node == null or not mode in ["move", "rotate"] or cam.is_position_behind(node.global_position):
+	if node == null or selected_id == through or not mode in ["move", "rotate"] or cam.is_position_behind(node.global_position):
+		return
+	if Project.find_element(selected_id).get("locked", false):
 		return
 	var o := node.global_position
 	var len := _gizmo_len(o)
@@ -1838,12 +2570,13 @@ func _drag_object(last: Vector2, p: Vector2) -> void:
 	match mode:
 		"move":
 			var hit = _ground_hit(p, drag_plane_y)
+			# perto do horizonte o chão "foge" (um dedo de tela vira dezenas de metros): ignora
+			if hit != null and hit.distance_to(sub_viewport.get_camera_3d().global_position) > 120.0:
+				hit = null
 			if hit != null and drag_last_hit != null:
 				var delta: Vector3 = hit - drag_last_hit
 				_commit(el, {"pos": v.pos + Vector3(delta.x, 0, delta.z)}, false)
 			drag_last_hit = hit
-		"height":
-			_commit(el, {"pos": v.pos + Vector3(0, -d.y * 0.01, 0)}, false)
 		"rotate":
 			_commit(el, {"rot": v.rot + Vector3(0, -d.x * 0.5, 0)}, false)
 		"scale":
@@ -1852,14 +2585,25 @@ func _drag_object(last: Vector2, p: Vector2) -> void:
 
 func _two_reset() -> void:
 	var pts := touches.values()
-	two_last_center = (pts[0] + pts[1]) * 0.5
-	two_last_dist = pts[0].distance_to(pts[1])
+	two_start_center = (pts[0] + pts[1]) * 0.5
+	two_start_dist = pts[0].distance_to(pts[1])
+	two_last_center = two_start_center
+	two_last_dist = two_start_dist
+	_pilot_sync()
 
 
 func _two_drag() -> void:
 	var pts := touches.values()
 	var center: Vector2 = (pts[0] + pts[1]) * 0.5
 	var dist: float = pts[0].distance_to(pts[1])
+	if not two_active:
+		# só começa depois de um mínimo de movimento, para o toque de 2 dedos (desfazer) não mexer em nada
+		if center.distance_to(two_start_center) < 8.0 and abs(dist - two_start_dist) < 8.0:
+			return
+		two_active = true
+		two_last_center = center
+		two_last_dist = dist
+		return
 	_pan(center - two_last_center)
 	if two_last_dist > 10 and dist > 10:
 		_zoom(two_last_dist / dist)
@@ -1868,27 +2612,32 @@ func _two_drag() -> void:
 
 
 func _orbit(d: Vector2) -> void:
-	if view_camera:
+	if not view_camera:
+		orbit.orbit(d.x, d.y)
+	elif cam_pilot:
 		pilot.look(d.x, d.y)
 		_pilot_commit()
-	else:
-		orbit.orbit(d.x, d.y)
 
 
 func _pan(d: Vector2) -> void:
-	if view_camera:
+	if not view_camera:
+		orbit.pan(d.x, d.y)
+	elif cam_pilot:
 		pilot.pan(d.x, d.y)
 		_pilot_commit()
 	else:
-		orbit.pan(d.x, d.y)
+		_locked_hint()
 
 
+## f < 1 aproxima (dedos abrindo), f > 1 afasta, nas duas vistas.
 func _zoom(f: float) -> void:
-	if view_camera:
-		pilot.dolly((f - 1.0) * 3.0)
+	if not view_camera:
+		orbit.zoom(f)
+	elif cam_pilot:
+		pilot.dolly((1.0 - f) * 3.0)
 		_pilot_commit()
 	else:
-		orbit.zoom(f)
+		_locked_hint()
 
 
 ## Na vista da câmera, os gestos movem a própria câmera da cena (com auto-key se ela tiver chaves).
@@ -1905,11 +2654,12 @@ func _pilot_commit() -> void:
 func _start_recording() -> void:
 	var cam_el := Project.active_camera()
 	if cam_el.is_empty() or recorder.recording:
-		status_label.text = tr("NO_CAMERA")
+		_toast(tr("NO_CAMERA"))
 		return
 	playing = false
 	play_button.icon = Icons.tex("play")
 	record_button.disabled = true
+	_pip_off()
 	world.cams[cam_el.id].current = true
 	world.set_gizmos_visible(false)
 	var take := Project.current_take()
@@ -2007,7 +2757,7 @@ func _take_shot(path: String, extra: Array) -> void:
 			ai_panel.generate()
 			await ai_panel.parts_ready
 			var got: Dictionary = Project.current_take().elements[-1]
-			print("CLAUDE importou: ", got.title, " partes=", got.props.parts.size(), " status=", status_label.text)
+			print("CLAUDE importou: ", got.title, " partes=", got.props.parts.size(), " aviso=", toast_label.text)
 			for i in 10:
 				await get_tree().process_frame
 	var ai := extra.find("ai")
@@ -2024,9 +2774,29 @@ func _take_shot(path: String, extra: Array) -> void:
 		else:
 			ai_panel.generate()
 			await ai_panel.model_ready
-			print("AI importou: ", Project.current_take().elements[-1].title, " status=", status_label.text)
+			print("AI importou: ", Project.current_take().elements[-1].title, " aviso=", toast_label.text)
 			for i in 10:
 				await get_tree().process_frame
+	if "ux" in extra:
+		await _ux_checks()
+	if "pilot" in extra:
+		_set_pilot(true)
+	var pick := extra.find("pick")
+	if pick >= 0:
+		_select(_ux_el(extra[pick + 1]).id)
+	if "help" in extra:
+		_open_help()
+	if "history" in extra:
+		_commit(_ux_el("Mesa"), {"pos": Anim.v3(_ux_el("Mesa").pos) + Vector3(0.5, 0, 0)})
+		_history_commit()
+		_scene_add("after")
+		_history_commit()
+		_undo()
+		history_menu.show_popup()
+	if "zoomout" in extra:
+		for i in 4:
+			await get_tree().process_frame
+		_tl_set_pps(_tl_pps_min() * 1.6, _tl_x0())
 	if "export" in extra:
 		_seq_export()
 		await recorder.finished
@@ -2055,7 +2825,251 @@ func _take_shot(path: String, extra: Array) -> void:
 		ev.position = p0 + Vector2(200, 0)
 		_on_viewport_input(ev)
 		print("DRAG ana ", before, " -> ", Anim.v3(ana.pos), " selecionado=", selected_id == ana.id)
+	if "toast" in extra:
+		_toast(tr("HIST_UNDONE") % (tr("HIST_EDIT") % "Mesa"))
+		for i in 2:
+			await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(path)
 	print("SHOT ", path)
 	get_tree().quit()
+
+
+# ---------------------------------------------------------------- prova de gestos (desktop/CI)
+# Simula toques de verdade (mesmos eventos que o iPad manda) e confere o resultado.
+# Roda com: -- --shot <png> raffi ux
+
+func _ux(ok: bool, what: String) -> void:
+	print(("UX ok: " if ok else "UX FALHA: ") + what)
+
+
+func _ux_touch(target: Callable, index: int, pos: Vector2, pressed: bool) -> void:
+	var ev := InputEventScreenTouch.new()
+	ev.index = index
+	ev.pressed = pressed
+	ev.position = pos
+	target.call(ev)
+
+
+func _ux_drag(target: Callable, index: int, pos: Vector2) -> void:
+	var ev := InputEventScreenDrag.new()
+	ev.index = index
+	ev.position = pos
+	target.call(ev)
+
+
+## Ponto da área de toque onde um ponto do mundo aparece, na câmera que estiver ativa.
+func _ux_screen(wp: Vector3) -> Vector2:
+	var sp := sub_viewport.get_camera_3d().unproject_position(wp)
+	var r := vp_container.get_global_rect()
+	return touch_layer.get_global_transform().affine_inverse() * (r.position + sp * r.size / Vector2(sub_viewport.size))
+
+
+func _ux_el(title: String) -> Dictionary:
+	for el in Project.current_take().elements:
+		if el.get("title", "") == title:
+			return el
+	return {}
+
+
+func _ux_checks() -> void:
+	for i in 4:
+		await get_tree().process_frame
+	var vp := _on_viewport_input
+	var tl := _on_tl_input
+	var cam_id: String = Project.active_camera().id
+	_ux(pip_box.visible and pip_viewport.world_3d == sub_viewport.find_world_3d(), "monitor da câmera aparece na vista livre")
+
+	# desfazer e refazer
+	var mesa0 := Anim.v3(_ux_el("Mesa").pos)
+	_commit(_ux_el("Mesa"), {"pos": mesa0 + Vector3(1, 0, 0)})
+	_history_commit()
+	_ux(history.can_undo() and Anim.v3(_ux_el("Mesa").pos).distance_to(mesa0) > 0.9, "a mudança entra no histórico")
+	_undo()
+	_ux(Anim.v3(_ux_el("Mesa").pos).distance_to(mesa0) < 0.001 and history.can_redo(), "desfazer devolve a mesa ao lugar")
+	_redo()
+	_ux(Anim.v3(_ux_el("Mesa").pos).distance_to(mesa0 + Vector3(1, 0, 0)) < 0.001, "refazer repete a mudança")
+	_undo()
+
+	# vista da câmera: câmera parada por padrão
+	view_camera = true
+	_apply_view()
+	for i in 3:
+		await get_tree().process_frame
+	var c0: Transform3D = world.nodes[cam_id].global_transform
+	var center := touch_layer.size * 0.5
+	_ux_touch(vp, 0, center, true)
+	for i in 8:
+		_ux_drag(vp, 0, center + Vector2(15 * (i + 1), 6 * (i + 1)))
+	_ux_touch(vp, 0, center + Vector2(120, 48), false)
+	_ux(not cam_pilot and world.nodes[cam_id].global_transform.is_equal_approx(c0), "vista da câmera: arrastar no vazio não move a câmera")
+	_ux_touch(vp, 0, center + Vector2(-40, 0), true)
+	_ux_touch(vp, 1, center + Vector2(40, 0), true)
+	for i in 8:
+		_ux_drag(vp, 0, center + Vector2(-40 - 10 * (i + 1), 0))
+		_ux_drag(vp, 1, center + Vector2(40 + 10 * (i + 1), 0))
+	_ux_touch(vp, 0, center + Vector2(-120, 0), false)
+	_ux_touch(vp, 1, center + Vector2(120, 0), false)
+	_ux(world.nodes[cam_id].global_transform.is_equal_approx(c0), "vista da câmera: pinça com a câmera parada não move a câmera")
+
+	# toque seleciona o objeto; a seta e o arrasto movem o objeto, não a câmera
+	var mesa := _ux_el("Mesa")
+	var on_mesa := _ux_screen(Anim.v3(mesa.pos) + Vector3(0, 0.74, 0.3))
+	_ux_touch(vp, 0, on_mesa, true)
+	_ux_touch(vp, 0, on_mesa, false)
+	_ux(selected_id == mesa.id, "vista da câmera: toque na mesa seleciona a mesa")
+	var o: Vector3 = world.nodes[mesa.id].global_position
+	var arrow := _ux_screen(o + Vector3.RIGHT * _gizmo_len(o) * 0.7)
+	var dir := (_ux_screen(o + Vector3.RIGHT * _gizmo_len(o)) - _ux_screen(o)).normalized()
+	_ux_touch(vp, 0, arrow, true)
+	for i in 8:
+		_ux_drag(vp, 0, arrow + dir * 8.0 * (i + 1))
+	_ux_touch(vp, 0, arrow + dir * 64.0, false)
+	var m1 := Anim.v3(_ux_el("Mesa").pos)
+	_ux(m1.x - mesa0.x > 0.2 and abs(m1.z - mesa0.z) < 0.001 and world.nodes[cam_id].global_transform.is_equal_approx(c0),
+		"vista da câmera: a seta X move a mesa (%.2f m) e a câmera fica parada" % (m1.x - mesa0.x))
+	mode = "scale"   # sem setas nem anéis: o arrasto pega o corpo do objeto
+	on_mesa = _ux_screen(m1 + Vector3(0, 0.74, 0.3))
+	var r0 := Anim.v3(_ux_el("Mesa").scale)
+	_ux_touch(vp, 0, on_mesa, true)
+	for i in 8:
+		_ux_drag(vp, 0, on_mesa + Vector2(0, -6 * (i + 1)))
+	_ux_touch(vp, 0, on_mesa + Vector2(0, -48), false)
+	_ux(not Anim.v3(_ux_el("Mesa").scale).is_equal_approx(r0), "vista da câmera: arrastar o corpo da mesa no modo Tamanho muda o tamanho")
+	mode = "move"
+
+	# "Os dedos movem: Câmera"
+	_set_pilot(true)
+	_ux(cam_pilot and selected_id == cam_id, "ligar Câmera seleciona a câmera")
+	c0 = world.nodes[cam_id].global_transform
+	_ux_touch(vp, 0, center, true)
+	for i in 8:
+		_ux_drag(vp, 0, center + Vector2(10 * (i + 1), 0))
+	_ux_touch(vp, 0, center + Vector2(80, 0), false)
+	var c1: Transform3D = world.nodes[cam_id].global_transform
+	_ux(c1.origin.distance_to(c0.origin) < 0.001 and not c1.basis.is_equal_approx(c0.basis), "movendo a câmera: 1 dedo gira sem tirar do lugar")
+	_ux_touch(vp, 0, center + Vector2(-40, 0), true)
+	_ux_touch(vp, 1, center + Vector2(40, 0), true)
+	for i in 10:
+		_ux_drag(vp, 0, center + Vector2(-40 - 10 * (i + 1), 0))
+		_ux_drag(vp, 1, center + Vector2(40 + 10 * (i + 1), 0))
+	_ux_touch(vp, 0, center + Vector2(-140, 0), false)
+	_ux_touch(vp, 1, center + Vector2(140, 0), false)
+	var ahead: float = (world.nodes[cam_id].global_position - c1.origin).dot(-c1.basis.z)
+	_ux(ahead > 0.3, "movendo a câmera: abrir os dedos avança (%.2f m para frente)" % ahead)
+
+	# a câmera não volta para a posição antiga quando o tempo muda
+	_film_seek(4.0)
+	for i in 2:
+		await get_tree().process_frame
+	var p4: Vector3 = world.nodes[cam_id].global_position
+	_ux_touch(vp, 0, center, true)
+	for i in 4:
+		_ux_drag(vp, 0, center + Vector2(6 * (i + 1), 0))
+	_ux_touch(vp, 0, center + Vector2(24, 0), false)
+	_ux(world.nodes[cam_id].global_position.distance_to(p4) < 0.01, "depois de mudar o tempo, olhar em volta não leva a câmera para a posição antiga")
+
+	# toque rápido de 2 dedos desfaz o último gesto; de 3 refaz
+	var keys_now: int = Project.keys_for(cam_id).size()
+	_ux_touch(vp, 0, center + Vector2(-30, 0), true)
+	_ux_touch(vp, 1, center + Vector2(30, 0), true)
+	_ux_touch(vp, 0, center + Vector2(-30, 0), false)
+	_ux_touch(vp, 1, center + Vector2(30, 0), false)
+	_ux(Project.keys_for(cam_id).size() == keys_now - 1, "toque de 2 dedos desfaz (some o keyframe criado em 4 s)")
+	for i in 3:
+		_ux_touch(vp, i, center + Vector2(-30 + 30 * i, 0), true)
+	for i in 3:
+		_ux_touch(vp, i, center + Vector2(-30 + 30 * i, 0), false)
+	_ux(Project.keys_for(cam_id).size() == keys_now, "toque de 3 dedos refaz")
+	_undo()
+
+	_select(_ux_el("Barco").id)
+	_ux(not cam_pilot, "selecionar outro elemento deixa a câmera parada")
+	view_camera = false
+	_apply_view()
+	for i in 3:
+		await get_tree().process_frame
+
+	# linha do tempo: pinça
+	var y := 10.0
+	var x0 := _tl_x0()
+	var pps0 := _tl_pps()
+	var mid_ft := tl_scroll + 250.0 / pps0
+	var ft_before := _film_t()
+	_ux_touch(tl, 0, Vector2(x0 + 200, y), true)
+	_ux_touch(tl, 1, Vector2(x0 + 300, y), true)
+	_ux(is_equal_approx(_film_t(), ft_before), "linha do tempo: encostar dois dedos não move o cursor")
+	for i in 10:
+		_ux_drag(tl, 0, Vector2(x0 + 200 - 10 * (i + 1), y))
+		_ux_drag(tl, 1, Vector2(x0 + 300 + 10 * (i + 1), y))
+	_ux_touch(tl, 0, Vector2(x0 + 100, y), false)
+	_ux_touch(tl, 1, Vector2(x0 + 400, y), false)
+	var pps1 := _tl_pps()
+	_ux(pps1 > pps0 * 1.8 and abs(tl_scroll + 250.0 / pps1 - mid_ft) < 0.05, "linha do tempo: abrir os dedos aproxima (%.0f -> %.0f px/s) e o tempo entre os dedos não sai do lugar" % [pps0, pps1])
+	_ux_touch(tl, 0, Vector2(x0 + 100, y), true)
+	_ux_touch(tl, 1, Vector2(x0 + 500, y), true)
+	for i in 18:
+		_ux_drag(tl, 0, Vector2(x0 + 100 + 10 * (i + 1), y))
+		_ux_drag(tl, 1, Vector2(x0 + 500 - 10 * (i + 1), y))
+	_ux_touch(tl, 0, Vector2(x0 + 280, y), false)
+	_ux_touch(tl, 1, Vector2(x0 + 320, y), false)
+	_ux(_tl_pps() < pps0 * 0.6 and _tl_fx(_seq_total()) < x0 + _tl_area_w() * 0.6, "linha do tempo: fechar os dedos afasta além do filme inteiro (%.0f px/s), sobra espaço à direita" % _tl_pps())
+
+	# esticar pela borda: a borda acompanha o dedo
+	var len0 := _clip_len(_cur_clip())
+	var yc := TL_RULER_H + TL_CLIP_H * 0.5
+	var xe := _tl_fx(_clip_start(sel_clip) + len0)
+	var pps := _tl_pps()
+	_ux_touch(tl, 0, Vector2(xe - 4, yc), true)
+	for i in 10:
+		_ux_drag(tl, 0, Vector2(xe - 4 + 10 * (i + 1), yc))
+	_ux_touch(tl, 0, Vector2(xe + 96, yc), false)
+	_ux(abs(_clip_len(_cur_clip()) - (len0 + 100.0 / pps)) < 0.11 and is_equal_approx(_tl_pps(), pps),
+		"linha do tempo: puxar a borda estica a cena (%.1f -> %.1f s) sem mudar a escala" % [len0, _clip_len(_cur_clip())])
+	_undo()
+	_ux(is_equal_approx(_clip_len(_cur_clip()), len0), "desfazer devolve a duração da cena")
+
+	# toque na régua leva o cursor; bloco + cria a próxima cena
+	_ux_touch(tl, 0, Vector2(_tl_fx(2.0), y), true)
+	_ux_touch(tl, 0, Vector2(_tl_fx(2.0), y), false)
+	_ux(abs(_film_t() - 2.0) < 0.05, "linha do tempo: toque na régua leva o cursor até ali")
+	var n := _clips().size()
+	var plus := _tl_plus_rect().get_center()
+	_ux_touch(tl, 0, plus, true)
+	_ux_touch(tl, 0, plus, false)
+	_ux(_clips().size() == n + 1 and sel_clip == n, "linha do tempo: o bloco + cria a próxima cena no fim")
+
+	# lista
+	var li := outliner._gui_input
+	_ux_touch(li, 0, Vector2(60, 200), true)
+	for i in 10:
+		_ux_drag(li, 0, Vector2(60, 200 - 12 * (i + 1)))
+	_ux_touch(li, 0, Vector2(60, 80), false)
+	_ux(outliner.scroll > 50.0, "lista: arrastar rola (%.0f px de %.0f)" % [outliner.scroll, outliner.max_scroll()])
+	outliner.scroll = 0.0
+	var row_y := ElementList.ROW_H * 3.5
+	_ux_touch(li, 0, Vector2(60, row_y), true)
+	_ux_touch(li, 0, Vector2(60, row_y), false)
+	_ux(selected_id == _ux_el("Mesa").id, "lista: toque na linha seleciona")
+	_ux_touch(li, 0, Vector2(outliner.size.x - 20, row_y), true)
+	_ux_touch(li, 0, Vector2(outliner.size.x - 20, row_y), false)
+	_ux(_ux_el("Mesa").get("locked", false), "lista: o cadeado da linha selecionada trava o elemento")
+	_ux_touch(li, 0, Vector2(outliner.size.x - 20, row_y), true)
+	_ux_touch(li, 0, Vector2(outliner.size.x - 20, row_y), false)
+	var pivot0 := orbit.pivot
+	row_y = ElementList.ROW_H * 7.5
+	for i in 2:
+		_ux_touch(li, 0, Vector2(60, row_y), true)
+		_ux_touch(li, 0, Vector2(60, row_y), false)
+	await get_tree().create_timer(0.6).timeout
+	_ux(selected_id == _ux_el("Barco").id and orbit.pivot.distance_to(pivot0) > 1.0, "lista: toque duplo leva a vista até o barco")
+
+	# histórico em lista e volta ao começo
+	_fill_history_menu()
+	var labels := []
+	for s in history.steps:
+		labels.append(_hist_text(s.label))
+	print("UX histórico: ", " | ".join(labels))
+	_history_goto(0)
+	_ux(_clips().size() == 1 and Anim.v3(_ux_el("Mesa").pos).distance_to(mesa0) < 0.001, "histórico: voltar ao primeiro passo desfaz tudo")
+	print("UX fim")
