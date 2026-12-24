@@ -27,6 +27,25 @@ func _initialize() -> void:
 	copy.elements[0].title = "Ana (alterada)"
 	check(first.elements[0].title == "Ana", "alterar o take novo não muda o original")
 
+	# cena nova continua de onde a outra parou, sem keyframes
+	state.select_take(first.id)
+	var mover = state.add_element({"title": "Barco", "kind": "object", "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1]})
+	Anim.set_key(state.keys_for(mover.id, true), {"t": 0.0, "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1]})
+	Anim.set_key(state.keys_for(mover.id, true), {"t": 4.0, "pos": [8, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1]})
+	var next = state.new_take(first.id, 4.0)
+	var moved = next.elements.filter(func(e): return e.id == mover.id)
+	check(moved.size() == 1 and abs(moved[0].pos[0] - 8.0) < 0.01, "cena nova começa onde a anterior terminou")
+	check(next.tracks.is_empty() and first.tracks.size() == 1, "cena nova nasce sem keyframes e não mexe na original")
+	state.remove_take(next.id)
+	check(state.find_take(next.id).is_empty(), "remover take")
+
+	# resposta da IA é validada na entrada
+	var ok = AiPanel.parse_model('Claro! ```json\n{"name": "Banco", "parts": [{"shape": "box", "size": [1.5, 0.1, 0.4], "pos": [0, 0.45, 0], "color": "#8d6e4a"}, {"shape": "foguete", "size": [1, 1, 1], "pos": [0, 0, 0]}, {"shape": "sphere", "size": [1, "x", 1], "pos": [0, 0, 0]}, {"shape": "cylinder", "size": 0.3, "pos": [0, 9999, 0]}]}\n```')
+	check(ok.error == "" and ok.name == "Banco" and ok.parts.size() == 2, "IA: aceita só as partes válidas")
+	check(ok.parts[1].pos[1] == 500.0 and ok.parts[1].size == [0.3, 0.3, 0.3], "IA: números fora do limite são contidos")
+	check(AiPanel.parse_model("não sei fazer isso").error != "", "IA: resposta sem JSON vira erro")
+	check(AiPanel.parse_model('{"parts": []}').error != "", "IA: objeto sem partes vira erro")
+
 	# JSON ida e volta
 	var text: String = state.to_json()
 	var other = load("res://scripts/core/project_state.gd").new()

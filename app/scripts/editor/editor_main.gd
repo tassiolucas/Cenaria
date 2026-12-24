@@ -9,10 +9,11 @@ const ACCENT := Color("#e07a5f")
 const MODES := ["move", "rotate", "scale"]
 const AXES := [Vector3.RIGHT, Vector3.UP, Vector3.BACK]
 const AXIS_COLORS := [Color("#ff5d5d"), Color("#6fdc6f"), Color("#5da2ff")]
-const TL_LABEL_W := 170.0
-const TL_RULER_H := 26.0
-const TL_ROW_H := 30.0
-const TL_ROWS := 4
+const TL_LABEL_W := 150.0
+const TL_RULER_H := 24.0
+const TL_CLIP_H := 54.0
+const TL_ROW_H := 28.0
+const TL_ROWS := 3
 const LENSES := [18, 24, 35, 50, 85, 135]
 const ASPECTS := ["16:9", "2.39:1", "1.85:1", "4:3", "1:1", "9:16"]
 
@@ -41,19 +42,22 @@ var view_button: Button
 var record_button: Button
 var status_label: Label
 var hint_label: Label
-var take_select: OptionButton
 var play_button: Button
 var tracks_view: Control
-var seq_view: Control
 var overlay: Control
 var auto_key := true
 var ai_panel: AiPanel
 var active_axis := -1
-var tl_dragging := false
+var tl_mode := ""            # "", "scrub", "key", "trim_l", "trim_r", "clip"
+var tl_moved := false
+var tl_press_x := 0.0
+var tl_press_clip := -1
+var tl_drop := -1
+var tl_trim0 := {}
+var tl_zoom := 1.0
+var tl_scroll := 0.0
 var tl_key := {}
 var sel_clip := -1
-var seq_playing := false
-var seq_t := 0.0
 var time_label: Label
 var duration_spin: SpinBox
 var camera_here_button: Button
@@ -90,8 +94,11 @@ func _ready() -> void:
 	add_child(save_timer)
 
 	var args := OS.get_cmdline_user_args()
-	if "--record-test" in args or "--shot" in args or Project.load_from(SAVE_PATH) != "":
+	if "--record-test" in args or ("--shot" in args and not "raffi" in args):
 		load_demo()
+	elif "raffi" in args or Project.load_from(SAVE_PATH) != "":
+		# primeira vez (sem projeto salvo): abre a cena do Raffi no píer
+		SampleRaffi.build()
 	_rebuild_all()
 	if "--record-test" in args:
 		_start_recording.call_deferred()
@@ -215,6 +222,7 @@ func _build_top_bar() -> Control:
 	menu.flat = false
 	var pm := menu.get_popup()
 	pm.add_item(tr("MENU_NEW_PROJECT"), 0)
+	pm.add_item(tr("MENU_RAFFI"), 3)
 	pm.add_item(tr("MENU_DEMO"), 1)
 	pm.add_separator()
 	pm.add_item(tr("MENU_SAVE"), 2)
@@ -238,7 +246,16 @@ func _build_top_bar() -> Control:
 		asp.add_item(a)
 	asp.item_selected.connect(func(i): aspect = ASPECTS[i]; _apply_view())
 	h.add_child(asp)
-	record_button = _ibtn("record", tr("RECORD"), _start_recording, false, Icons.RED)
+	var rec := MenuButton.new()
+	rec.text = tr("RECORD")
+	rec.icon = Icons.tex("record", Icons.RED)
+	rec.flat = false
+	rec.custom_minimum_size = Vector2(48, 48)
+	rec.get_popup().add_theme_font_size_override("font_size", 19)
+	rec.get_popup().add_item(tr("RECORD_FILM"), 0)
+	rec.get_popup().add_item(tr("RECORD_SCENE"), 1)
+	rec.get_popup().id_pressed.connect(_on_record_menu)
+	record_button = rec
 	record_button.add_theme_color_override("font_color", Color("#ff6b6b"))
 	h.add_child(record_button)
 	return p
@@ -277,6 +294,9 @@ func _build_outliner() -> Control:
 	pm.id_pressed.connect(func(id): _add(items[id][1]))
 	head.add_child(add)
 	v.add_child(head)
+	var ai := _ibtn("sparkle", tr("AI_BUTTON"), _open_ai, false, Icons.YELLOW)
+	ai.add_theme_color_override("font_color", Icons.YELLOW)
+	v.add_child(ai)
 	outliner = ItemList.new()
 	outliner.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	outliner.add_theme_font_size_override("font_size", 18)
@@ -380,81 +400,81 @@ func _build_timeline() -> Control:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	p.add_child(v)
+	# linha das cenas: tocar o filme, criar, cortar, duplicar, mover e excluir cenas
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	v.add_child(row)
-	take_select = OptionButton.new()
-	take_select.custom_minimum_size = Vector2(110, 48)
-	take_select.focus_mode = Control.FOCUS_NONE
-	take_select.item_selected.connect(func(i): Project.select_take(take_select.get_item_metadata(i)); _rebuild_all())
-	row.add_child(take_select)
-	row.add_child(_btn(tr("TAKE_DUPLICATE"), func(): Project.duplicate_take(Project.current_take_id); _rebuild_all(); _changed()))
 	play_button = _ibtn("play", "", _toggle_play)
 	play_button.custom_minimum_size = Vector2(64, 48)
 	row.add_child(play_button)
 	time_label = Label.new()
-	time_label.custom_minimum_size = Vector2(110, 0)
+	time_label.custom_minimum_size = Vector2(118, 0)
 	time_label.add_theme_font_size_override("font_size", 18)
 	row.add_child(time_label)
-	row.add_child(_ibtn("prev_key", "", func(): _jump_key(-1)))
+	var add := MenuButton.new()
+	add.text = tr("SCENE_ADD")
+	add.icon = Icons.tex("plus")
+	add.flat = false
+	add.custom_minimum_size = Vector2(48, 48)
+	var pm := add.get_popup()
+	pm.add_theme_font_size_override("font_size", 19)
+	pm.add_item(tr("SCENE_ADD_AFTER"), 0)
+	pm.add_item(tr("SCENE_ADD_BEFORE"), 1)
+	pm.add_separator()
+	pm.add_item(tr("SCENE_ADD_EMPTY"), 2)
+	pm.id_pressed.connect(func(id): _scene_add(["after", "before", "empty"][id]))
+	row.add_child(add)
+	row.add_child(_ibtn("cut", tr("SEQ_SPLIT"), _seq_split))
+	row.add_child(_ibtn("copy", tr("DUPLICATE"), _scene_duplicate))
+	row.add_child(_ibtn("arrow_left", "", func(): _seq_move(-1)))
+	row.add_child(_ibtn("arrow_right", "", func(): _seq_move(1)))
+	row.add_child(_ibtn("trash", tr("SCENE_DELETE"), _scene_delete))
+	row.add_child(_spacer())
+	var dl := Label.new()
+	dl.text = tr("SCENE_DURATION")
+	row.add_child(dl)
+	duration_spin = SpinBox.new()
+	duration_spin.min_value = 0.2
+	duration_spin.max_value = 120
+	duration_spin.step = 0.1
+	duration_spin.suffix = "s"
+	duration_spin.custom_minimum_size = Vector2(110, 48)
+	duration_spin.value_changed.connect(_on_duration)
+	row.add_child(duration_spin)
+	row.add_child(_ibtn("zoom_out", "", func(): _tl_set_zoom(tl_zoom / 1.6)))
+	row.add_child(_ibtn("zoom_in", "", func(): _tl_set_zoom(tl_zoom * 1.6)))
+
+	tracks_view = Control.new()
+	tracks_view.custom_minimum_size = Vector2(0, TL_RULER_H + TL_CLIP_H + TL_ROWS * TL_ROW_H + 4)
+	tracks_view.clip_contents = true
+	tracks_view.draw.connect(_draw_timeline)
+	tracks_view.gui_input.connect(_on_tl_input)
+	v.add_child(tracks_view)
+
+	# linha dos keyframes: os pontos por onde o selecionado passa dentro da cena
+	var krow := HBoxContainer.new()
+	krow.add_theme_constant_override("separation", 8)
+	v.add_child(krow)
+	krow.add_child(_ibtn("prev_key", "", func(): _jump_key(-1)))
 	var addk := _ibtn("key", tr("KEY_ADD"), _add_key, false, Icons.YELLOW)
 	addk.add_theme_color_override("font_color", Color("#ffd166"))
-	row.add_child(addk)
-	row.add_child(_ibtn("next_key", "", func(): _jump_key(1)))
-	row.add_child(_ibtn("close", tr("KEY_REMOVE"), _remove_key))
+	krow.add_child(addk)
+	krow.add_child(_ibtn("next_key", "", func(): _jump_key(1)))
+	krow.add_child(_ibtn("close", tr("KEY_REMOVE"), _remove_key))
 	var auto := CheckButton.new()
 	auto.text = tr("AUTO_KEY")
 	auto.button_pressed = auto_key
 	auto.focus_mode = Control.FOCUS_NONE
 	auto.toggled.connect(func(on): auto_key = on)
-	row.add_child(auto)
-	row.add_child(_spacer())
-	var dl := Label.new()
-	dl.text = tr("DURATION")
-	row.add_child(dl)
-	duration_spin = SpinBox.new()
-	duration_spin.min_value = 0.5
-	duration_spin.max_value = 120
-	duration_spin.step = 0.5
-	duration_spin.suffix = "s"
-	duration_spin.custom_minimum_size = Vector2(110, 48)
-	duration_spin.value_changed.connect(_on_duration)
-	row.add_child(duration_spin)
-
-	tracks_view = Control.new()
-	tracks_view.custom_minimum_size = Vector2(0, TL_RULER_H + TL_ROWS * TL_ROW_H)
-	tracks_view.clip_contents = true
-	tracks_view.draw.connect(_draw_tracks)
-	tracks_view.gui_input.connect(_on_tracks_input)
-	v.add_child(tracks_view)
-
-	var srow := HBoxContainer.new()
-	srow.add_theme_constant_override("separation", 8)
-	v.add_child(srow)
-	var sl := Label.new()
-	sl.text = tr("SEQUENCE")
-	sl.custom_minimum_size = Vector2(TL_LABEL_W - 8, 0)
-	srow.add_child(sl)
-	seq_view = Control.new()
-	seq_view.custom_minimum_size = Vector2(0, 44)
-	seq_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	seq_view.clip_contents = true
-	seq_view.draw.connect(_draw_seq)
-	seq_view.gui_input.connect(_on_seq_input)
-	srow.add_child(seq_view)
-	var brow := HBoxContainer.new()
-	brow.add_theme_constant_override("separation", 8)
-	v.add_child(brow)
-	brow.add_child(_ibtn("plus", tr("SEQ_ADD"), _seq_add))
-	brow.add_child(_btn(tr("SEQ_SPLIT"), _seq_split))
-	brow.add_child(_ibtn("arrow_left", "", func(): _seq_move(-1)))
-	brow.add_child(_ibtn("arrow_right", "", func(): _seq_move(1)))
-	brow.add_child(_btn(tr("SEQ_REMOVE"), _seq_remove))
-	brow.add_child(_spacer())
-	brow.add_child(_ibtn("play", tr("SEQ_PLAY"), _seq_toggle_play))
-	var exp := _ibtn("record", tr("SEQ_EXPORT"), _seq_export, false, Icons.RED)
-	exp.add_theme_color_override("font_color", Color("#ff6b6b"))
-	brow.add_child(exp)
+	krow.add_child(auto)
+	var tip := Label.new()
+	tip.text = tr("TL_TIP")
+	tip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	tip.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	tip.add_theme_font_size_override("font_size", 14)
+	tip.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
+	krow.add_child(tip)
 	return p
 
 
@@ -506,6 +526,9 @@ func _on_main_menu(id: int) -> void:
 			selected_id = ""
 		1:
 			load_demo()
+		3:
+			SampleRaffi.build()
+			selected_id = ""
 		2:
 			DirAccess.make_dir_recursive_absolute(SAVE_PATH.get_base_dir())
 			status_label.text = tr("SAVED") if Project.save_to(SAVE_PATH) == OK else tr("SAVE_FAILED")
@@ -515,12 +538,11 @@ func _on_main_menu(id: int) -> void:
 
 
 func _rebuild_all() -> void:
+	_ensure_sequence()
 	world.build(Project.current_take())
 	if Project.find_element(selected_id).is_empty():
 		selected_id = ""
-	time = clamp(time, 0.0, Project.current_take().duration)
 	_refresh_outliner()
-	_refresh_takes()
 	_refresh_timeline()
 	_apply_view()
 	_apply_time()
@@ -649,8 +671,23 @@ func _open_ai() -> void:
 		ai_panel.theme = theme
 		add_child(ai_panel)
 		ai_panel.model_ready.connect(func(path): ai_panel.hide(); _import_file(path))
+		ai_panel.parts_ready.connect(_add_parts)
 	# no alto da tela, para o teclado do iPad não cobrir os campos
 	ai_panel.popup(Rect2i(int(size.x * 0.5) - 330, 24, 660, 0))
+	ai_panel.reset_size()
+
+
+## Objeto montado pela IA com formas simples: entra na cena na frente da vista, já selecionado.
+func _add_parts(title: String, parts: Array, prompt: String) -> void:
+	ai_panel.hide()
+	var front := orbit.pivot
+	front.y = 0
+	var el := Project.add_element({"kind": "object", "shape": "parts", "title": title, "color": "#9aa5b1",
+		"pos": Anim.arr(front), "rot": [0, 0, 0], "scale": [1, 1, 1], "props": {"parts": parts, "prompt": prompt}})
+	_rebuild_all()
+	_select(el.id)
+	status_label.text = tr("AI_ADDED") % title
+	_changed()
 
 
 func _import_file(path: String) -> void:
@@ -722,7 +759,13 @@ func _refresh_inspector() -> void:
 	if el.kind == "object" or el.kind == "character":
 		_section(tr("SIZE"))
 		_vec_row(v.scale, 0.05, func(vec): _commit(el, {"scale": vec}))
-	if el.kind != "camera":
+	if el.kind == "object" or el.kind == "character":
+		var lock := CheckButton.new()
+		lock.text = tr("LOCKED")
+		lock.button_pressed = el.get("locked", false)
+		lock.toggled.connect(func(on): el.locked = on; world.nodes[el.id].set_meta("locked", on); _changed())
+		inspector.add_child(lock)
+	if el.kind != "camera" and not el.get("shape", "") in ["parts", "glb"]:
 		_section(tr("COLOR"))
 		var cp := ColorPickerButton.new()
 		cp.color = Color(el.get("color", "#ffffff"))
@@ -924,209 +967,115 @@ func _jump_key(dir: int) -> void:
 		_set_time(target)
 
 
-# ---------------------------------------------------------------- tempo e takes
-
-func _refresh_takes() -> void:
-	take_select.clear()
-	var scene := Project.current_scene()
-	for t in scene.get("takes", []):
-		take_select.add_item("Take %d" % int(t.number))
-		take_select.set_item_metadata(take_select.item_count - 1, t.id)
-		if t.id == Project.current_take_id:
-			take_select.select(take_select.item_count - 1)
-
-
-func _refresh_timeline() -> void:
-	_updating_ui = true
-	var dur: float = Project.current_take().duration
-	duration_spin.value = dur
-	time_label.text = "%.2f / %.1fs" % [time, dur]
-	_updating_ui = false
-	tracks_view.queue_redraw()
-	seq_view.queue_redraw()
-
-
-# ---------------------------------------------------------------- trilhas de keyframes
-
-func _tl_x(t: float) -> float:
-	var dur: float = max(Project.current_take().duration, 0.01)
-	return TL_LABEL_W + 12.0 + (tracks_view.size.x - TL_LABEL_W - 26.0) * t / dur
-
-
-func _tl_time(x: float) -> float:
-	var dur: float = max(Project.current_take().duration, 0.01)
-	return clamp((x - TL_LABEL_W - 12.0) / max(tracks_view.size.x - TL_LABEL_W - 26.0, 1.0) * dur, 0.0, dur)
-
-
-## Trilhas mostradas: o selecionado e tudo que tem keyframes (na ordem da cena).
-func _track_rows() -> Array:
-	var rows := []
-	for el in Project.current_take().elements:
-		if el.id == selected_id or not Project.keys_for(el.id).is_empty():
-			rows.append(el)
-	if rows.size() > TL_ROWS:
-		var sel := Project.find_element(selected_id)
-		var cut := rows.slice(0, TL_ROWS)
-		if not sel.is_empty() and not cut.has(sel):
-			cut[TL_ROWS - 1] = sel
-		rows = cut
-	return rows
-
-
-func _draw_tracks() -> void:
-	var c := tracks_view
-	var font := ThemeDB.fallback_font
-	var dur: float = Project.current_take().duration
-	var w := c.size.x
-	c.draw_rect(Rect2(0, 0, w, c.size.y), Color("#1b1e24"))
-	var step := 0.5 if dur <= 8.0 else (1.0 if dur <= 30.0 else 5.0)
-	var t := 0.0
-	while t <= dur + 0.001:
-		var x := _tl_x(t)
-		var whole := is_equal_approx(t, round(t))
-		c.draw_line(Vector2(x, TL_RULER_H - (10 if whole else 5)), Vector2(x, TL_RULER_H), Color(1, 1, 1, 0.3), 1)
-		if whole:
-			c.draw_string(font, Vector2(x + 4, 15), "%ds" % int(round(t)), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.5))
-		t += step
-	var rows := _track_rows()
-	if rows.is_empty():
-		c.draw_string(font, Vector2(14, TL_RULER_H + 26), tr("TRACKS_HINT"), HORIZONTAL_ALIGNMENT_LEFT, w - 28, 15, Color(1, 1, 1, 0.5))
-	for i in rows.size():
-		var el: Dictionary = rows[i]
-		var y := TL_RULER_H + i * TL_ROW_H
-		var mid := y + TL_ROW_H * 0.5 - 1.0
-		c.draw_rect(Rect2(0, y, w, TL_ROW_H - 2), Color(ACCENT, 0.2) if el.id == selected_id else Color(1, 1, 1, 0.03))
-		c.draw_string(font, Vector2(10, y + 20), el.get("title", ""), HORIZONTAL_ALIGNMENT_LEFT, TL_LABEL_W - 16, 15, Color("#d7dbe0"))
-		var keys := Project.keys_for(el.id)
-		if keys.is_empty():
-			c.draw_string(font, Vector2(TL_LABEL_W + 14, y + 20), tr("TRACK_EMPTY"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.4))
-		elif keys.size() >= 2:
-			c.draw_line(Vector2(_tl_x(keys[0].t), mid), Vector2(_tl_x(keys[-1].t), mid), Color(1, 0.82, 0.4, 0.35), 2)
-		for k in keys:
-			var x := _tl_x(float(k.t))
-			var r := 7.0
-			var here: bool = abs(float(k.t) - time) < Anim.SAME_TIME
-			c.draw_colored_polygon(PackedVector2Array([Vector2(x, mid - r), Vector2(x + r, mid), Vector2(x, mid + r), Vector2(x - r, mid)]),
-				Color.WHITE if here else Color("#ffd166"))
-	var px := _tl_x(time)
-	c.draw_line(Vector2(px, 0), Vector2(px, c.size.y), ACCENT, 2)
-	c.draw_colored_polygon(PackedVector2Array([Vector2(px - 7, 0), Vector2(px + 7, 0), Vector2(px, 10)]), ACCENT)
-
-
-func _on_tracks_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed:
-			_tl_press(event.position)
-		elif tl_dragging:
-			tl_dragging = false
-			tl_key = {}
-			_refresh_inspector()
-			_changed()
-	elif event is InputEventMouseMotion and tl_dragging:
-		var t := _tl_time(event.position.x)
-		if not tl_key.is_empty():
-			# arrastar o losango muda o tempo do keyframe
-			t = snappedf(t, 0.05)
-			tl_key.t = t
-			Project.keys_for(selected_id).sort_custom(func(a, b): return float(a.t) < float(b.t))
-		_scrub(t)
-
-
-func _tl_press(pos: Vector2) -> void:
-	tl_key = {}
-	var rows := _track_rows()
-	var i := int(floor((pos.y - TL_RULER_H) / TL_ROW_H))
-	if pos.y >= TL_RULER_H and i >= 0 and i < rows.size():
-		var el: Dictionary = rows[i]
-		if el.id != selected_id:
-			_select(el.id)
-		for k in Project.keys_for(el.id):
-			if abs(_tl_x(float(k.t)) - pos.x) < 16.0:
-				tl_key = k
-	if pos.x > TL_LABEL_W:
-		tl_dragging = true
-		_scrub(float(tl_key.t) if not tl_key.is_empty() else _tl_time(pos.x))
-
-
-# ---------------------------------------------------------------- sequência (montagem dos takes)
+# ---------------------------------------------------------------- filme: cenas em ordem numa linha só
+#
+# O filme é a lista de cenas (clipes) em ordem. Cada cena aponta para um take e usa o trecho
+# [in, out] dele. `time` é o tempo dentro do take atual; o tempo do filme sai de _film_t().
 
 func _clips() -> Array:
 	return Project.data.sequence.clips
 
 
+func _clip_len(c: Dictionary) -> float:
+	return float(c.out) - float(c["in"])
+
+
 func _seq_total() -> float:
 	var total := 0.0
 	for c in _clips():
-		total += float(c.out) - float(c["in"])
+		total += _clip_len(c)
 	return total
 
 
-func _seq_add() -> void:
-	var take := Project.current_take()
-	_clips().append({"id": Project.uid(), "takeId": take.id, "in": 0.0, "out": float(take.duration)})
-	sel_clip = _clips().size() - 1
-	seq_view.queue_redraw()
-	_changed()
-
-
-func _seq_split() -> void:
+func _clip_start(i: int) -> float:
+	var acc := 0.0
 	var clips := _clips()
-	if sel_clip < 0 or sel_clip >= clips.size():
-		status_label.text = tr("SEQ_SELECT_FIRST")
-		return
-	var c: Dictionary = clips[sel_clip]
-	if c.takeId != Project.current_take_id or time <= float(c["in"]) + 0.05 or time >= float(c.out) - 0.05:
-		status_label.text = tr("SEQ_SPLIT_HINT")
-		return
-	clips.insert(sel_clip + 1, {"id": Project.uid(), "takeId": c.takeId, "in": snappedf(time, 0.01), "out": c.out})
-	c.out = snappedf(time, 0.01)
-	seq_view.queue_redraw()
-	_changed()
+	for j in min(i, clips.size()):
+		acc += _clip_len(clips[j])
+	return acc
 
 
-func _seq_remove() -> void:
-	if sel_clip >= 0 and sel_clip < _clips().size():
-		_clips().remove_at(sel_clip)
-		sel_clip = min(sel_clip, _clips().size() - 1)
-		seq_view.queue_redraw()
-		_changed()
+func _cur_clip() -> Dictionary:
+	return _clips()[sel_clip]
 
 
-func _seq_move(dir: int) -> void:
+func _film_t() -> float:
+	return _clip_start(sel_clip) + time - float(_cur_clip()["in"])
+
+
+## Garante que o filme tem todas as cenas do projeto (projetos antigos tinham a sequência vazia)
+## e que a cena selecionada é a do take aberto.
+func _ensure_sequence() -> void:
+	if not Project.data.has("sequence"):
+		Project.data.sequence = {"clips": [], "audio": []}
 	var clips := _clips()
-	var j := sel_clip + dir
-	if sel_clip < 0 or j < 0 or j >= clips.size():
-		return
-	var tmp = clips[sel_clip]
-	clips[sel_clip] = clips[j]
-	clips[j] = tmp
-	sel_clip = j
-	seq_view.queue_redraw()
-	_changed()
+	var takes := {}
+	var order := []
+	for s in Project.data.scenes:
+		for t in s.takes:
+			takes[t.id] = t
+			order.append(t.id)
+	for i in range(clips.size() - 1, -1, -1):
+		if not takes.has(clips[i].get("takeId", "")):
+			clips.remove_at(i)
+	var used := {}
+	for c in clips:
+		used[c.takeId] = true
+		c["in"] = max(float(c.get("in", 0.0)), 0.0)
+		c.out = max(float(c.get("out", 0.0)), float(c["in"]) + 0.2)
+	for id in order:
+		if not used.has(id):
+			clips.append({"id": Project.uid(), "takeId": id, "in": 0.0, "out": float(takes[id].duration)})
+	if sel_clip < 0 or sel_clip >= clips.size() or clips[sel_clip].takeId != Project.current_take_id:
+		sel_clip = -1
+		for i in clips.size():
+			if clips[i].takeId == Project.current_take_id:
+				sel_clip = i
+				break
+		if sel_clip < 0:
+			sel_clip = 0
+			Project.select_take(clips[0].takeId)
+	time = clamp(time, float(clips[sel_clip]["in"]), float(clips[sel_clip].out))
 
 
-func _seq_select(i: int) -> void:
-	sel_clip = i
-	var c: Dictionary = _clips()[i]
-	if c.takeId != Project.current_take_id:
-		Project.select_take(c.takeId)
-		_rebuild_all()
-	_set_time(clamp(time, float(c["in"]), float(c.out)))
-
-
-## Em que clipe cai o tempo t da sequência: [índice, tempo dentro do take].
+## Em que cena cai o tempo t do filme: [índice, tempo dentro do take].
 func _seq_locate(t: float) -> Array:
 	var clips := _clips()
 	var acc := 0.0
 	for i in clips.size():
-		var d: float = float(clips[i].out) - float(clips[i]["in"])
+		var d := _clip_len(clips[i])
 		if t < acc + d or i == clips.size() - 1:
 			return [i, float(clips[i]["in"]) + clamp(t - acc, 0.0, d)]
 		acc += d
 	return [-1, 0.0]
 
 
-## Mostra a sequência no tempo t: troca de take quando muda de clipe e olha pela câmera que grava.
+## Abre a cena i no editor (troca o cenário se ela é de outro take).
+func _enter_clip(i: int) -> void:
+	sel_clip = i
+	var c: Dictionary = _clips()[i]
+	if c.takeId != Project.current_take_id:
+		Project.select_take(c.takeId)
+		world.build(Project.current_take())
+		if Project.find_element(selected_id).is_empty():
+			selected_id = ""
+		_refresh_outliner()
+		_apply_view()
+		_refresh_inspector()
+	_updating_ui = true
+	duration_spin.value = _clip_len(c)
+	_updating_ui = false
+
+
+## Leva o cursor para o tempo ft do filme, entrando na cena que estiver lá.
+func _film_seek(ft: float) -> void:
+	var loc := _seq_locate(clamp(ft, 0.0, _seq_total()))
+	if loc[0] != sel_clip:
+		_enter_clip(loc[0])
+	_scrub(loc[1])
+
+
+## Amostra o filme no tempo t para gravar: troca de cena e olha pela câmera que grava.
 func _seq_apply(t: float) -> void:
 	var loc := _seq_locate(t)
 	if loc[0] < 0:
@@ -1144,94 +1093,410 @@ func _seq_apply(t: float) -> void:
 	world.apply_time(Project.current_take(), time)
 
 
-func _seq_toggle_play() -> void:
-	if seq_playing:
-		seq_playing = false
-		_rebuild_all()
-		return
-	if _clips().is_empty():
-		status_label.text = tr("SEQ_EMPTY")
+func _on_record_menu(id: int) -> void:
+	if id == 0:
+		_seq_export()
+	else:
+		_start_recording()
+
+
+## Grava o filme inteiro, cena após cena.
+func _seq_export() -> void:
+	if recorder.recording:
 		return
 	playing = false
 	play_button.icon = Icons.tex("play")
-	seq_t = 0.0
-	seq_playing = true
-	_seq_apply(0.0)
-	var r := Recorder.output_size(aspect, 1080)
-	aspect_box.ratio = float(r.x) / r.y
-
-
-func _seq_export() -> void:
-	if _clips().is_empty() or recorder.recording:
-		status_label.text = tr("SEQ_EMPTY")
-		return
-	playing = false
-	seq_playing = false
 	record_button.disabled = true
 	var path := OS.get_user_data_dir().path_join("filme_%d.mp4" % Time.get_unix_time_from_system())
 	recorder.record(sub_viewport, _seq_apply, _seq_total(), 30, path, Recorder.output_size(aspect, 1080))
 
 
-func _draw_seq() -> void:
-	var c := seq_view
-	var font := ThemeDB.fallback_font
-	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color("#1b1e24"))
-	var clips := _clips()
-	if clips.is_empty():
-		c.draw_string(font, Vector2(12, 28), tr("SEQ_EMPTY"), HORIZONTAL_ALIGNMENT_LEFT, c.size.x - 24, 15, Color(1, 1, 1, 0.5))
-		return
-	var total: float = max(_seq_total(), 0.01)
-	var x := 0.0
-	for i in clips.size():
-		var cl: Dictionary = clips[i]
-		var d: float = float(cl.out) - float(cl["in"])
-		var wpx: float = c.size.x * d / total
-		var num := int(Project.find_take(cl.takeId).get("number", 0))
-		var rect := Rect2(x + 2, 3, wpx - 4, c.size.y - 6)
-		c.draw_rect(rect, Color.from_hsv(fmod(0.55 + num * 0.17, 1.0), 0.45, 0.55))
-		if i == sel_clip:
-			c.draw_rect(rect, Color.WHITE, false, 2.0)
-			if cl.takeId == Project.current_take_id and time >= float(cl["in"]) and time <= float(cl.out):
-				var px: float = x + wpx * (time - float(cl["in"])) / max(d, 0.01)
-				c.draw_line(Vector2(px, 0), Vector2(px, c.size.y), ACCENT, 2)
-		c.draw_string(font, Vector2(x + 10, 27), "Take %d · %.1fs" % [num, d], HORIZONTAL_ALIGNMENT_LEFT, wpx - 16, 14, Color.WHITE)
-		x += wpx
+func _film_changed() -> void:
+	_rebuild_all()
+	_changed()
 
 
-func _on_seq_input(event: InputEvent) -> void:
-	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
-		return
+## Cena nova: "after"/"before" continuam do ponto em que a cena atual termina/começa
+## (mesmo cenário, tudo parado, sem keyframes); "empty" só leva as câmeras e as luzes.
+func _scene_add(where: String) -> void:
+	var c := _cur_clip()
+	var at: float = float(c["in"]) if where == "before" else float(c.out)
+	var take := Project.new_take(c.takeId, at, where == "empty")
+	var i := sel_clip if where == "before" else sel_clip + 1
+	if where == "empty":
+		i = _clips().size()
+	_clips().insert(i, {"id": Project.uid(), "takeId": take.id, "in": 0.0, "out": float(take.duration)})
+	Project.select_take(take.id)
+	sel_clip = i
+	time = 0.0
+	_film_changed()
+	status_label.text = tr("SCENE_ADDED") % (i + 1)
+
+
+func _scene_duplicate() -> void:
+	var c := _cur_clip()
+	var take := Project.duplicate_take(c.takeId)
+	_clips().insert(sel_clip + 1, {"id": Project.uid(), "takeId": take.id, "in": c["in"], "out": c.out})
+	sel_clip += 1
+	time = float(c["in"])
+	_film_changed()
+
+
+func _scene_delete() -> void:
 	var clips := _clips()
-	var total: float = max(_seq_total(), 0.01)
-	var x := 0.0
-	for i in clips.size():
-		var wpx: float = seq_view.size.x * (float(clips[i].out) - float(clips[i]["in"])) / total
-		if event.position.x < x + wpx:
-			_seq_select(i)
-			return
-		x += wpx
+	if clips.size() <= 1:
+		status_label.text = tr("SCENE_LAST")
+		return
+	var gone: Dictionary = clips[sel_clip]
+	clips.remove_at(sel_clip)
+	if clips.all(func(c): return c.takeId != gone.takeId):
+		Project.remove_take(gone.takeId)
+	sel_clip = min(sel_clip, clips.size() - 1)
+	Project.select_take(clips[sel_clip].takeId)
+	time = float(clips[sel_clip]["in"])
+	_film_changed()
+
+
+## Corta a cena no cursor: vira duas cenas, cada uma com um pedaço do tempo.
+func _seq_split() -> void:
+	var c := _cur_clip()
+	if time <= float(c["in"]) + 0.1 or time >= float(c.out) - 0.1:
+		status_label.text = tr("SEQ_SPLIT_HINT")
+		return
+	var cut := snappedf(time, 0.01)
+	_clips().insert(sel_clip + 1, {"id": Project.uid(), "takeId": c.takeId, "in": cut, "out": c.out})
+	c.out = cut
+	sel_clip += 1
+	time = cut
+	_film_changed()
+
+
+func _seq_move(dir: int) -> void:
+	_clip_move_to(sel_clip, sel_clip + (2 if dir > 0 else -1))
+
+
+## Move a cena i para a posição `slot` (0 = antes da primeira, n = depois da última).
+func _clip_move_to(i: int, slot: int) -> void:
+	var clips := _clips()
+	slot = clamp(slot, 0, clips.size())
+	var j := slot if slot <= i else slot - 1
+	if j == i:
+		return
+	var current: Dictionary = _cur_clip()
+	var c: Dictionary = clips[i]
+	clips.remove_at(i)
+	clips.insert(j, c)
+	sel_clip = clips.find(current)
+	_refresh_timeline()
+	_changed()
 
 
 func _on_duration(val: float) -> void:
 	if _updating_ui:
 		return
-	Project.current_take().duration = val
-	_refresh_timeline()
+	_clip_set_out(_cur_clip(), float(_cur_clip()["in"]) + val)
+	_scrub(time)
 	_changed()
 
+
+## Fim da cena. Passar do fim do take estica o take (a cena fica mais longa de verdade).
+func _clip_set_out(c: Dictionary, out: float) -> void:
+	c.out = clamp(snappedf(out, 0.1), float(c["in"]) + 0.2, 120.0)
+	var take := Project.find_take(c.takeId)
+	take.duration = max(float(take.duration), float(c.out))
+
+
+func _refresh_timeline() -> void:
+	_updating_ui = true
+	duration_spin.value = _clip_len(_cur_clip())
+	_updating_ui = false
+	time_label.text = "%.1f / %.1fs" % [_film_t(), _seq_total()]
+	tracks_view.queue_redraw()
+
+
+# ---------------------------------------------------------------- desenho e toque da linha do tempo
+
+func _tl_x0() -> float:
+	return TL_LABEL_W + 8.0
+
+
+func _tl_area_w() -> float:
+	return max(tracks_view.size.x - _tl_x0() - 14.0, 10.0)
+
+
+func _tl_pps() -> float:
+	return _tl_area_w() * tl_zoom / max(_seq_total(), 0.01)
+
+
+## x na tela de um tempo do filme, e o inverso.
+func _tl_fx(ft: float) -> float:
+	return _tl_x0() + (ft - tl_scroll) * _tl_pps()
+
+
+func _tl_ft(x: float) -> float:
+	return clamp(tl_scroll + (clamp(x, _tl_x0(), _tl_x0() + _tl_area_w()) - _tl_x0()) / _tl_pps(), 0.0, _seq_total())
+
+
+## x de um tempo do take atual (para os keyframes da cena selecionada).
+func _tl_x(t: float) -> float:
+	return _tl_fx(_clip_start(sel_clip) + t - float(_cur_clip()["in"]))
+
+
+func _tl_set_zoom(z: float) -> void:
+	tl_zoom = clamp(z, 1.0, 24.0)
+	tl_scroll = _film_t() - _tl_area_w() / _tl_pps() * 0.5
+	_tl_follow()
+	tracks_view.queue_redraw()
+
+
+## Mantém o cursor à vista quando a linha do tempo está ampliada.
+func _tl_follow() -> void:
+	var visible_s := _tl_area_w() / _tl_pps()
+	var ft := _film_t()
+	if ft < tl_scroll:
+		tl_scroll = ft
+	elif ft > tl_scroll + visible_s:
+		tl_scroll = ft - visible_s
+	tl_scroll = clamp(tl_scroll, 0.0, max(_seq_total() - visible_s, 0.0))
+
+
+## Trilhas mostradas: o selecionado e tudo que tem keyframes (na ordem da cena).
+func _track_rows() -> Array:
+	var rows := []
+	for el in Project.current_take().elements:
+		if el.id == selected_id or not Project.keys_for(el.id).is_empty():
+			rows.append(el)
+	if rows.size() > TL_ROWS:
+		var sel := Project.find_element(selected_id)
+		var cut := rows.slice(0, TL_ROWS)
+		if not sel.is_empty() and not cut.has(sel):
+			cut[TL_ROWS - 1] = sel
+		rows = cut
+	return rows
+
+
+func _clip_color(c: Dictionary) -> Color:
+	var n := int(Project.find_take(c.takeId).get("number", 0))
+	return Color.from_hsv(fmod(0.55 + n * 0.17, 1.0), 0.45, 0.55)
+
+
+func _draw_timeline() -> void:
+	var c := tracks_view
+	var font := ThemeDB.fallback_font
+	var w := c.size.x
+	var clips := _clips()
+	var pps := _tl_pps()
+	var rows_y := TL_RULER_H + TL_CLIP_H
+	c.draw_rect(Rect2(0, 0, w, c.size.y), Color("#1b1e24"))
+	# régua em segundos do filme
+	var step := 0.5
+	for s in [0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0]:
+		step = s
+		if s * pps >= 56.0:
+			break
+	var t: float = floor(tl_scroll / step) * step
+	while t <= _seq_total() + 0.001:
+		var x := _tl_fx(t)
+		if x > w:
+			break
+		c.draw_line(Vector2(x, TL_RULER_H - 9), Vector2(x, TL_RULER_H), Color(1, 1, 1, 0.3), 1)
+		c.draw_string(font, Vector2(x + 4, 15), ("%ds" % int(t)) if step >= 1.0 else ("%.1fs" % t), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.5))
+		t += step
+	# cenas
+	var acc := 0.0
+	for i in clips.size():
+		var cl: Dictionary = clips[i]
+		var d := _clip_len(cl)
+		var rect := Rect2(_tl_fx(acc) + 1.5, TL_RULER_H + 3, d * pps - 3, TL_CLIP_H - 8)
+		var dragging: bool = tl_mode == "clip" and tl_moved and i == tl_press_clip
+		var col := _clip_color(cl)
+		c.draw_style_box(_clip_box(Color(col, 0.45) if dragging else col, i == sel_clip), rect)
+		if rect.size.x > 40:
+			c.draw_string(font, rect.position + Vector2(14, 19), tr("SCENE_N") % (i + 1), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 24, 15, Color.WHITE)
+			c.draw_string(font, rect.position + Vector2(14, 36), "%.1fs" % d, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 24, 12, Color(1, 1, 1, 0.7))
+		if i == sel_clip:
+			# alças para aparar o começo e o fim
+			for hx in [rect.position.x, rect.end.x - 9.0]:
+				c.draw_rect(Rect2(hx, rect.position.y, 9, rect.size.y), Color.WHITE)
+				c.draw_line(Vector2(hx + 4.5, rect.position.y + 12), Vector2(hx + 4.5, rect.end.y - 12), Color("#1b1e24"), 2)
+			# a área dos keyframes fica embaixo da cena selecionada
+			c.draw_rect(Rect2(rect.position.x, rows_y, rect.size.x, TL_ROWS * TL_ROW_H), Color(col, 0.16))
+		acc += d
+	if tl_mode == "clip" and tl_moved and tl_drop >= 0:
+		var dx := _tl_fx(_clip_start(tl_drop))
+		c.draw_line(Vector2(dx, TL_RULER_H), Vector2(dx, rows_y), Color("#ffd166"), 4)
+	# keyframes da cena selecionada
+	var cur := _cur_clip()
+	var rows := _track_rows()
+	for i in rows.size():
+		var el: Dictionary = rows[i]
+		var y := rows_y + i * TL_ROW_H
+		var mid := y + TL_ROW_H * 0.5 - 1.0
+		if el.id == selected_id:
+			c.draw_rect(Rect2(0, y, w, TL_ROW_H - 2), Color(ACCENT, 0.2))
+		var keys := Project.keys_for(el.id).filter(func(k): return float(k.t) >= float(cur["in"]) - 0.001 and float(k.t) <= float(cur.out) + 0.001)
+		if keys.is_empty():
+			c.draw_string(font, Vector2(max(_tl_x(float(cur["in"])), _tl_x0()) + 10, y + 19), tr("TRACK_EMPTY"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.4))
+		elif keys.size() >= 2:
+			c.draw_line(Vector2(_tl_x(keys[0].t), mid), Vector2(_tl_x(keys[-1].t), mid), Color(1, 0.82, 0.4, 0.35), 2)
+		for k in keys:
+			var x := _tl_x(float(k.t))
+			var r := 7.0
+			var here: bool = abs(float(k.t) - time) < Anim.SAME_TIME
+			c.draw_colored_polygon(PackedVector2Array([Vector2(x, mid - r), Vector2(x + r, mid), Vector2(x, mid + r), Vector2(x - r, mid)]),
+				Color.WHITE if here else Color("#ffd166"))
+	# cursor
+	var px := _tl_fx(_film_t())
+	c.draw_line(Vector2(px, 0), Vector2(px, c.size.y), ACCENT, 2)
+	c.draw_colored_polygon(PackedVector2Array([Vector2(px - 7, 0), Vector2(px + 7, 0), Vector2(px, 10)]), ACCENT)
+	# coluna dos nomes, por cima do que rolou para a esquerda
+	c.draw_rect(Rect2(0, 0, _tl_x0() - 4, c.size.y), Color("#1b1e24"))
+	c.draw_string(font, Vector2(10, TL_RULER_H + 32), tr("FILM"), HORIZONTAL_ALIGNMENT_LEFT, TL_LABEL_W - 16, 16, Color("#d7dbe0"))
+	for i in rows.size():
+		var y := rows_y + i * TL_ROW_H
+		c.draw_string(font, Vector2(10, y + 19), rows[i].get("title", ""), HORIZONTAL_ALIGNMENT_LEFT, TL_LABEL_W - 16, 14,
+			Color.WHITE if rows[i].id == selected_id else Color("#d7dbe0"))
+	if rows.is_empty():
+		c.draw_string(font, Vector2(10, rows_y + 19), tr("KEYS_LABEL"), HORIZONTAL_ALIGNMENT_LEFT, TL_LABEL_W - 16, 14, Color(1, 1, 1, 0.4))
+		c.draw_string(font, Vector2(_tl_x0() + 10, rows_y + 44), tr("TRACKS_HINT"), HORIZONTAL_ALIGNMENT_LEFT, _tl_area_w() - 20, 14, Color(1, 1, 1, 0.45))
+
+
+func _clip_box(col: Color, selected: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(7)
+	if selected:
+		sb.set_border_width_all(2)
+		sb.border_color = Color.WHITE
+	return sb
+
+
+func _clip_at(x: float) -> int:
+	var ft := tl_scroll + (x - _tl_x0()) / _tl_pps()
+	if ft < 0.0 or ft > _seq_total():
+		return -1
+	return _seq_locate(ft)[0]
+
+
+func _on_tl_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_tl_press(event.position)
+		elif tl_mode != "":
+			_tl_release(event.position)
+	elif event is InputEventMouseMotion and tl_mode != "":
+		_tl_drag(event.position)
+
+
+func _tl_press(pos: Vector2) -> void:
+	tl_key = {}
+	tl_mode = ""
+	tl_moved = false
+	tl_press_x = pos.x
+	var rows_y := TL_RULER_H + TL_CLIP_H
+	var row := int(floor((pos.y - rows_y) / TL_ROW_H))
+	var rows := _track_rows()
+	if pos.y >= rows_y and row >= 0 and row < rows.size() and rows[row].id != selected_id:
+		_select(rows[row].id)
+	if pos.x < _tl_x0() - 4:
+		return
+	if pos.y < TL_RULER_H:
+		tl_mode = "scrub"
+		_film_seek(_tl_ft(pos.x))
+	elif pos.y < rows_y:
+		var xs := _tl_fx(_clip_start(sel_clip))
+		var xe := xs + _clip_len(_cur_clip()) * _tl_pps()
+		var grab: float = min(22.0, (xe - xs) * 0.35)
+		tl_trim0 = _cur_clip().duplicate()
+		if pos.x >= xe - grab and pos.x <= xe + 14:
+			tl_mode = "trim_r"
+		elif pos.x >= xs - 14 and pos.x <= xs + grab:
+			tl_mode = "trim_l"
+		else:
+			tl_press_clip = _clip_at(pos.x)
+			if tl_press_clip >= 0:
+				tl_mode = "clip"
+	else:
+		if row >= 0 and row < rows.size():
+			for k in Project.keys_for(rows[row].id):
+				if abs(_tl_x(float(k.t)) - pos.x) < 16.0 and float(k.t) >= float(_cur_clip()["in"]) - 0.001 and float(k.t) <= float(_cur_clip().out) + 0.001:
+					tl_key = k
+		if tl_key.is_empty():
+			tl_mode = "scrub"
+			_film_seek(_tl_ft(pos.x))
+		else:
+			tl_mode = "key"
+			_scrub(float(tl_key.t))
+
+
+func _tl_drag(pos: Vector2) -> void:
+	var c := _cur_clip()
+	var d: float = (pos.x - tl_press_x) / _tl_pps()
+	match tl_mode:
+		"scrub":
+			_film_seek(_tl_ft(pos.x))
+		"key":
+			# arrastar o losango muda o tempo do keyframe, sem sair da cena
+			var t: float = clamp(snappedf(float(c["in"]) + _tl_ft(pos.x) - _clip_start(sel_clip), 0.05), float(c["in"]), float(c.out))
+			tl_key.t = t
+			Project.keys_for(selected_id).sort_custom(func(a, b): return float(a.t) < float(b.t))
+			_scrub(t)
+		"trim_r":
+			_clip_set_out(c, float(tl_trim0.out) + d)
+			_scrub(min(time, float(c.out)))
+			_refresh_timeline()
+		"trim_l":
+			c["in"] = clamp(snappedf(float(tl_trim0["in"]) + d, 0.1), 0.0, float(c.out) - 0.2)
+			_scrub(max(time, float(c["in"])))
+			_refresh_timeline()
+		"clip":
+			if abs(pos.x - tl_press_x) > 12.0:
+				tl_moved = true
+			if tl_moved:
+				# posição de encaixe: a divisa entre cenas mais perto do dedo
+				var best := 0
+				var best_d := INF
+				for j in _clips().size() + 1:
+					var bd: float = abs(_tl_fx(_clip_start(j)) - pos.x)
+					if bd < best_d:
+						best_d = bd
+						best = j
+				tl_drop = best
+				tracks_view.queue_redraw()
+
+
+func _tl_release(pos: Vector2) -> void:
+	var m := tl_mode
+	tl_mode = ""
+	if m == "clip":
+		if tl_moved and tl_drop >= 0:
+			_clip_move_to(tl_press_clip, tl_drop)
+		else:
+			_film_seek(_tl_ft(pos.x))
+		tl_drop = -1
+	tl_key = {}
+	_tl_follow()
+	_refresh_timeline()
+	_refresh_inspector()
+	_changed()
+
+
+# ---------------------------------------------------------------- tempo
 
 func _set_time(t: float) -> void:
 	_scrub(t)
 	_refresh_inspector()
 
 
-## Muda o tempo sem reconstruir o inspetor (usado enquanto arrasta).
+## Muda o tempo dentro da cena atual, sem reconstruir o inspetor (usado enquanto arrasta).
 func _scrub(t: float) -> void:
-	time = clamp(t, 0.0, Project.current_take().duration)
+	var c := _cur_clip()
+	time = clamp(t, float(c["in"]), float(c.out))
 	_apply_time()
-	time_label.text = "%.2f / %.1fs" % [time, Project.current_take().duration]
+	time_label.text = "%.1f / %.1fs" % [_film_t(), _seq_total()]
+	if tl_mode == "":
+		_tl_follow()
 	tracks_view.queue_redraw()
-	seq_view.queue_redraw()
 
 
 func _apply_time() -> void:
@@ -1239,32 +1504,26 @@ func _apply_time() -> void:
 	world.show_selection(selected_id)
 
 
+## Toca o filme a partir do cursor, passando de cena em cena.
 func _toggle_play() -> void:
 	playing = not playing
 	play_button.icon = Icons.tex("pause" if playing else "play")
-	if playing and time >= Project.current_take().duration - 0.01:
-		time = 0.0
+	if playing and _film_t() >= _seq_total() - 0.02:
+		_film_seek(0.0)
 
 
 func _process(delta: float) -> void:
 	if recorder.recording:
 		return
-	if seq_playing:
-		seq_t += delta
-		if seq_t >= _seq_total():
-			seq_playing = false
-			_rebuild_all()
-		else:
-			_seq_apply(seq_t)
-			time_label.text = "%.1f / %.1fs" % [seq_t, _seq_total()]
-			seq_view.queue_redraw()
-		return
 	if playing:
-		var dur: float = Project.current_take().duration
-		time += delta
-		if time > dur:
-			time = 0.0
-		_scrub(time)
+		var ft := _film_t() + delta
+		if ft >= _seq_total():
+			playing = false
+			play_button.icon = Icons.tex("play")
+			_film_seek(_seq_total())
+			_refresh_inspector()
+		else:
+			_film_seek(ft)
 	if not view_camera:
 		editor_camera.global_transform = orbit.xform()
 	overlay.queue_redraw()
@@ -1515,7 +1774,7 @@ func _drag_axis(last: Vector2, p: Vector2) -> void:
 
 
 func _draw_overlay() -> void:
-	if view_camera or recorder.recording or seq_playing:
+	if view_camera or recorder.recording:
 		return
 	var cam := sub_viewport.get_camera_3d()
 	if cam == null:
@@ -1658,7 +1917,9 @@ func _start_recording() -> void:
 	var size := Recorder.output_size(aspect, 1080)
 	if "--record-test" in OS.get_cmdline_user_args():
 		size = Recorder.output_size(aspect, 720)
-	recorder.record(sub_viewport, func(t): world.apply_time(take, t), take.duration, 30, path, size)
+	var clip := _cur_clip()
+	var from: float = float(clip["in"])
+	recorder.record(sub_viewport, func(t): world.apply_time(take, from + t), _clip_len(clip), 30, path, size)
 
 
 func _on_recorded(path: String, error: String) -> void:
@@ -1691,6 +1952,9 @@ func _take_shot(path: String, extra: Array) -> void:
 		_apply_view()
 	if "mid" in extra:
 		_set_time(2.0)
+	var at := extra.find("at")
+	if at >= 0:
+		_film_seek(float(extra[at + 1]))
 	if "rotate" in extra:
 		mode_buttons["rotate"].button_pressed = true
 		_set_mode("rotate")
@@ -1703,18 +1967,56 @@ func _take_shot(path: String, extra: Array) -> void:
 		_set_time(4.0)
 		_commit(ana, {"pos": Vector3(-2.5, 0, -1.0)})
 		_set_time(1.5)
-		_seq_add()
 		_seq_split()
-		Project.duplicate_take(Project.current_take_id)
-		_rebuild_all()
-		_seq_add()
+		_scene_duplicate()
 		_select(ana.id)
 		_set_time(2.0)
+	if "tl" in extra:
+		# linha do filme por toques simulados: cena nova depois, esticar pela borda, arrastar para o começo
+		for i in 3:
+			await get_tree().process_frame
+		_scene_add("after")
+		var n := _clips().size()
+		var moved_id: String = _cur_clip().id
+		var y := TL_RULER_H + TL_CLIP_H * 0.5
+		var xe := _tl_fx(_clip_start(sel_clip) + _clip_len(_cur_clip()))
+		var before := _clip_len(_cur_clip())
+		_tl_press(Vector2(xe - 4, y))
+		_tl_drag(Vector2(xe - 4 - _tl_pps() * 1.5, y))
+		_tl_release(Vector2(xe - 4 - _tl_pps() * 1.5, y))
+		print("TL aparar: ", before, " -> ", _clip_len(_cur_clip()), " modo era trim")
+		var xm := _tl_fx(_clip_start(sel_clip) + _clip_len(_cur_clip()) * 0.5)
+		_tl_press(Vector2(xm, y))
+		_tl_drag(Vector2(_tl_x0() + 30, y))
+		_tl_drag(Vector2(_tl_x0() + 2, y))
+		_tl_release(Vector2(_tl_x0() + 2, y))
+		print("TL reordenar: cenas=", n, " a cena nova agora é a nº ", _clips().find(_cur_clip()) + 1, " mesma=", _cur_clip().id == moved_id)
+		_film_seek(_seq_total() * 0.6)
+		print("TL cursor em ", snappedf(_film_t(), 0.01), " de ", _seq_total(), " cena ", sel_clip + 1)
+	var cl := extra.find("claude")
+	if cl >= 0:
+		_open_ai()
+		ai_panel.api_base = extra[cl + 1]
+		ai_panel.mode_select.select(0)
+		ai_panel._show_mode()
+		ai_panel.claude_key_edit.text = "teste"
+		ai_panel.prompt_edit.text = "banco de praça de madeira"
+		if "panel" in extra:
+			await get_tree().create_timer(0.5).timeout
+		else:
+			ai_panel.generate()
+			await ai_panel.parts_ready
+			var got: Dictionary = Project.current_take().elements[-1]
+			print("CLAUDE importou: ", got.title, " partes=", got.props.parts.size(), " status=", status_label.text)
+			for i in 10:
+				await get_tree().process_frame
 	var ai := extra.find("ai")
 	if ai >= 0:
 		_open_ai()
 		ai_panel.url_edit.text = extra[ai + 1]
 		ai_panel.key_edit.text = "teste"
+		ai_panel.mode_select.select(1)
+		ai_panel._show_mode()
 		ai_panel.provider_select.select(2)
 		ai_panel.prompt_edit.text = "cadeira de madeira"
 		if "panel" in extra:

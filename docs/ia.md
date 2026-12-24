@@ -10,6 +10,19 @@ iPad (Gerar com IA) ──HTTPS──> serviço cenaria-ia ──> Claude/OpenAI
         └────────── .glb <── Blender (bpy) no contêiner
 ```
 
+## Claude direto (sem servidor)
+
+Desde a v0.5 o app também fala direto com a API da Anthropic (`POST https://api.anthropic.com/v1/messages`).
+Em **Criar com IA**, escolha "Claude direto" e cole a chave da API (criada em console.anthropic.com, em API Keys).
+
+- O Claude devolve um JSON com formas simples (caixa, esfera, cilindro, cone, cápsula), em metros, e o app monta o objeto.
+- A resposta é validada na entrada (`AiPanel.parse_model`): só formas conhecidas, números finitos e dentro de limites, no máximo 80 partes.
+- O objeto fica salvo dentro do projeto (`shape: "parts"`), sem arquivo .glb.
+- Modelo padrão: `claude-sonnet-5-6` (dá para trocar no campo Modelo).
+- A chave fica em `user://settings.cfg` no aparelho. Pendência: mover para Keychain/Keystore (#1).
+
+O caminho com servidor e Blender, descrito abaixo, continua valendo para modelos mais ricos.
+
 ## Subir no SpaceCloud
 
 ```

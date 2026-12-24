@@ -11,6 +11,9 @@ var gizmos: Array[Node3D] = []
 var selection_box: MeshInstance3D
 var _lines_mat: StandardMaterial3D
 var _glb_cache := {}
+var _env: Environment
+
+const DEFAULT_SKY := "#1e2127"
 
 
 func _ready() -> void:
@@ -33,6 +36,7 @@ func _build_stage() -> void:
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#8a93a3")
 	env.environment.ambient_light_energy = 0.55
+	_env = env.environment
 	add_child(env)
 	var floor_mesh := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
@@ -79,6 +83,7 @@ func build(take: Dictionary) -> void:
 	nodes.clear()
 	cams.clear()
 	gizmos = gizmos.filter(func(g): return g.name == "Grade")
+	_env.background_color = Color.from_string(String(take.get("sky", DEFAULT_SKY)), Color(DEFAULT_SKY))
 	for el in take.get("elements", []):
 		_create(el)
 
@@ -88,6 +93,7 @@ func _create(el: Dictionary) -> void:
 	root.name = el.get("title", "Objeto")
 	add_child(root)
 	nodes[el.id] = root
+	root.set_meta("locked", el.get("locked", false))
 	var color := Color(el.get("color", "#9aa5b1"))
 	match el.kind:
 		"camera":
@@ -145,6 +151,8 @@ func _create(el: Dictionary) -> void:
 						root.add_child(inst)
 					else:
 						root.add_child(_mesh(_box(Vector3.ONE * 0.5), Color("#d64545")))
+				"parts":
+					root.add_child(build_parts(el.get("props", {}).get("parts", [])))
 				"sphere":
 					var s := _mesh(_sphere(0.5), color)
 					s.position.y = 0.5
@@ -185,6 +193,56 @@ func _load_glb(path: String, node_name: String) -> Node3D:
 	var copy: Node3D = src.duplicate()
 	copy.transform = Transform3D.IDENTITY
 	return copy
+
+
+## Objeto montado com formas simples (o que a IA devolve e o que os exemplos usam).
+## Cada parte: {"shape": box|sphere|cylinder|cone|capsule, "size": [x,y,z], "pos": [x,y,z],
+## "rot": [x,y,z] em graus, "color": "#rrggbb", "glow": bool}. Tamanho 1 = 1 m em cada eixo.
+static func build_parts(parts: Array) -> Node3D:
+	var holder := Node3D.new()
+	for p in parts:
+		if not p is Dictionary:
+			continue
+		var m: Mesh
+		match String(p.get("shape", "box")):
+			"sphere":
+				var s := SphereMesh.new()
+				s.radius = 0.5
+				s.height = 1.0
+				s.radial_segments = 20
+				s.rings = 10
+				m = s
+			"cylinder", "cone":
+				var c := CylinderMesh.new()
+				c.top_radius = 0.0 if p.shape == "cone" else 0.5
+				c.bottom_radius = 0.5
+				c.height = 1.0
+				c.radial_segments = 20
+				m = c
+			"capsule":
+				var c := CapsuleMesh.new()
+				c.radius = 0.5
+				c.height = 2.0
+				m = c
+			_:
+				m = BoxMesh.new()
+		var mi := MeshInstance3D.new()
+		mi.mesh = m
+		var col := Color.from_string(String(p.get("color", "#9aa5b1")), Color("#9aa5b1"))
+		var material := mat(col)
+		if p.get("glow", false):
+			material.emission_enabled = true
+			material.emission = col
+			material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mi.material_override = material
+		mi.position = Anim.v3(p.get("pos", [0, 0, 0]))
+		mi.rotation_degrees = Anim.v3(p.get("rot", [0, 0, 0]))
+		var size := Anim.v3(p.get("size", [1, 1, 1]))
+		if p.get("shape", "") == "capsule":
+			size.y *= 0.5
+		mi.scale = size.max(Vector3.ONE * 0.001)
+		holder.add_child(mi)
+	return holder
 
 
 func _mesh(m: Mesh, c: Color) -> MeshInstance3D:
@@ -303,6 +361,8 @@ func pick(origin: Vector3, dir: Vector3, include_gizmos: bool) -> String:
 	for id in nodes:
 		var n: Node3D = nodes[id]
 		if not include_gizmos and cams.has(id):
+			continue
+		if n.get_meta("locked", false):
 			continue
 		var hit = world_aabb(n).intersects_ray(origin, dir)
 		if hit != null:

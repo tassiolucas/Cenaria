@@ -6,7 +6,6 @@ MENU_ADD_CAMERA,Adicionar câmera,Add camera,Añadir cámara
 MODE_MOVE,Mover,Move,Mover
 MODE_ROTATE,Girar,Rotate,Girar
 MODE_SCALE,Tamanho,Size,Tamaño
-TAKE_DUPLICATE,Duplicar take,Duplicate take,Duplicar toma
 RECORD,Gravar,Record,Grabar
 RECORDING,Gravando…,Recording…,Grabando…
 RECORD_DONE,Vídeo salvo,Video saved,Vídeo guardado
@@ -73,21 +72,14 @@ DELETE,Excluir,Delete,Eliminar
 PRESETS,Lentes,Lenses,Lentes
 AUTO_KEY,Auto keyframe,Auto keyframe,Auto keyframe
 AUTO_KEY_CREATED,%s agora é animado: keyframe criado em %.1fs,%s is now animated: keyframe created at %.1fs,%s ahora está animado: keyframe creado en %.1fs
-TRACK_EMPTY,sem keyframes: leve o tempo para frente e mova,"no keyframes: move the time forward, then move it",sin keyframes: avanza el tiempo y muévelo
-TRACKS_HINT,"Para animar: selecione algo, arraste o tempo aqui e mova o objeto. Cada losango é um ponto por onde ele passa.","To animate: select something, drag the time here and move the object. Each diamond is a point it passes through.","Para animar: selecciona algo, arrastra el tiempo aquí y mueve el objeto. Cada rombo es un punto por donde pasa."
-SEQUENCE,Sequência,Sequence,Secuencia
-SEQ_ADD,Take na sequência,Take to sequence,Toma a la secuencia
+TRACK_EMPTY,sem keyframes nesta cena: avance o tempo e mova,"no keyframes in this scene: move the time forward, then move it",sin keyframes en esta escena: avanza el tiempo y muévelo
+TRACKS_HINT,"Para animar: toque num objeto ou na câmera, avance o cursor dentro da cena e mova. Cada losango é um ponto por onde ele passa.","To animate: tap an object or the camera, move the playhead inside the scene and move it. Each diamond is a point it passes through.","Para animar: toca un objeto o la cámara, avanza el cursor dentro de la escena y muévelo. Cada rombo es un punto por donde pasa."
 SEQ_SPLIT,Cortar aqui,Split here,Cortar aquí
-SEQ_REMOVE,Remover trecho,Remove clip,Quitar clip
-SEQ_PLAY,Tocar sequência,Play sequence,Reproducir secuencia
-SEQ_EXPORT,Exportar filme,Export movie,Exportar película
-SEQ_EMPTY,Sequência vazia: toque em Take na sequência para montar o filme,Empty sequence: tap Take to sequence to build the movie,Secuencia vacía: toca Toma a la secuencia para armar la película
-SEQ_SELECT_FIRST,Toque num trecho da sequência primeiro,Tap a clip in the sequence first,Toca primero un clip de la secuencia
-SEQ_SPLIT_HINT,Leve o tempo para dentro do trecho selecionado para cortar,Move the time inside the selected clip to split it,Lleva el tiempo dentro del clip seleccionado para cortar
+SEQ_SPLIT_HINT,Leve o cursor para o meio da cena para cortar,Move the playhead inside the scene to split it,Lleva el cursor al medio de la escena para cortar
 ADD_AI,Gerar com IA…,Generate with AI…,Generar con IA…
-AI_TITLE,Gerar objeto com IA,Generate object with AI,Generar objeto con IA
+AI_TITLE,Criar objeto com IA,Create object with AI,Crear objeto con IA
 AI_PROMPT_HINT,"Descreva o objeto. Ex.: poltrona de couro marrom, estilo anos 70","Describe the object. E.g. brown leather armchair, 70s style","Describe el objeto. Ej.: sillón de cuero marrón, estilo años 70"
-AI_GENERATE,Gerar e colocar na cena,Generate and add to scene,Generar y añadir a la escena
+AI_GENERATE,Criar e colocar na cena,Create and add to scene,Crear y añadir a la escena
 AI_SERVER,Endereço do seu servidor (HTTPS),Your server address (HTTPS),Dirección de tu servidor (HTTPS)
 AI_SERVER_KEY,Chave de acesso do servidor,Server access key,Clave de acceso del servidor
 AI_PROVIDER,Provedor de IA,AI provider,Proveedor de IA
@@ -95,10 +87,39 @@ AI_DEMO,"Demonstração (sem IA, testa a conexão)","Demo (no AI, tests the conn
 AI_TOKEN,Token do provedor (fica só neste aparelho),Provider token (stays on this device),Token del proveedor (se queda en este dispositivo)
 AI_MODEL,Modelo (opcional),Model (optional),Modelo (opcional)
 AI_MODEL_HINT,deixe vazio para o padrão,leave empty for the default,déjalo vacío para el predeterminado
-AI_MISSING,"Preencha o pedido, o endereço do servidor e o token.","Fill in the request, the server address and the token.","Completa el pedido, la dirección del servidor y el token."
+AI_MISSING,Preencha o endereço do servidor e o token.,Fill in the server address and the token.,Completa la dirección del servidor y el token.
 AI_SENDING,Enviando o pedido…,Sending the request…,Enviando el pedido…
 AI_NO_SERVER,Não consegui falar com o servidor. Confira o endereço e se ele está ligado.,Could not reach the server. Check the address and that it is running.,No pude hablar con el servidor. Revisa la dirección y que esté encendido.
 AI_REFUSED,O servidor recusou o pedido,The server refused the request,El servidor rechazó el pedido
-AI_STEP_MODEL,A IA está escrevendo o modelo…,The AI is writing the model…,La IA está escribiendo el modelo…
+AI_STEP_MODEL,A IA está montando o objeto…,The AI is building the object…,La IA está armando el objeto…
 AI_STEP_BLENDER,O Blender está construindo o objeto…,Blender is building the object…,Blender está construyendo el objeto…
 AI_TIMEOUT,Demorou demais. Tente de novo.,It took too long. Try again.,Tardó demasiado. Inténtalo de nuevo.
+SCENE_ADD,Cena,Scene,Escena
+SCENE_ADD_AFTER,Nova cena depois desta (continua daqui),New scene after this one (continues from here),Nueva escena después de esta (continúa desde aquí)
+SCENE_ADD_BEFORE,Nova cena antes desta,New scene before this one,Nueva escena antes de esta
+SCENE_ADD_EMPTY,Cena vazia no fim (só câmeras e luzes),Empty scene at the end (cameras and lights only),Escena vacía al final (solo cámaras y luces)
+SCENE_DELETE,Excluir cena,Delete scene,Eliminar escena
+SCENE_DURATION,Duração da cena,Scene length,Duración de la escena
+SCENE_N,Cena %d,Scene %d,Escena %d
+SCENE_ADDED,Cena %d criada: mova a câmera e os objetos para dirigir esta cena,Scene %d created: move the camera and objects to direct it,Escena %d creada: mueve la cámara y los objetos para dirigirla
+SCENE_LAST,O filme precisa de pelo menos uma cena,The movie needs at least one scene,La película necesita al menos una escena
+FILM,Filme,Movie,Película
+KEYS_LABEL,Keyframes,Keyframes,Keyframes
+TL_TIP,Toque na cena para abrir · arraste para mudar a ordem · puxe as bordas brancas para encurtar ou esticar,Tap a scene to open it · drag to reorder · pull the white edges to trim or extend,Toca la escena para abrirla · arrastra para reordenar · tira de los bordes blancos para acortar o alargar
+RECORD_FILM,Filme inteiro,Whole movie,Película completa
+RECORD_SCENE,Só esta cena,This scene only,Solo esta escena
+MENU_RAFFI,Abrir exemplo: Raffi no píer,Open sample: Raffi on the pier,Abrir ejemplo: Raffi en el muelle
+LOCKED,Travar (toque na cena não seleciona),Lock (tapping the scene does not select it),Bloquear (tocar la escena no lo selecciona)
+AI_BUTTON,Criar com IA,Create with AI,Crear con IA
+AI_ADDED,%s entrou na cena,%s was added to the scene,%s se añadió a la escena
+AI_MODE,Quem cria o objeto,Who builds the object,Quién crea el objeto
+AI_MODE_CLAUDE,Claude direto (só precisa da chave da API),Claude directly (only needs the API key),Claude directo (solo necesita la clave de la API)
+AI_MODE_SERVER,Meu servidor com Blender,My server with Blender,Mi servidor con Blender
+AI_CLAUDE_KEY,Chave da API da Anthropic (fica só neste aparelho),Anthropic API key (stays on this device),Clave de la API de Anthropic (se queda en este dispositivo)
+AI_CLAUDE_KEY_HELP,"Crie a chave em console.anthropic.com, em API Keys. O uso é cobrado na sua conta da Anthropic.","Create the key at console.anthropic.com, under API Keys. Usage is billed to your Anthropic account.","Crea la clave en console.anthropic.com, en API Keys. El uso se cobra en tu cuenta de Anthropic."
+AI_MISSING_PROMPT,Descreva o objeto primeiro.,Describe the object first.,Describe el objeto primero.
+AI_MISSING_KEY,Cole a chave da API da Anthropic.,Paste the Anthropic API key.,Pega la clave de la API de Anthropic.
+AI_NO_CLAUDE,Não consegui falar com o Claude. Confira a internet.,Could not reach Claude. Check the internet connection.,No pude hablar con Claude. Revisa la conexión a internet.
+AI_BAD_KEY,O Claude recusou a chave. Confira se copiou a chave inteira.,Claude rejected the key. Check that you copied the whole key.,Claude rechazó la clave. Revisa que la copiaste completa.
+AI_CLAUDE_REFUSED,O Claude recusou o pedido,Claude refused the request,Claude rechazó el pedido
+AI_BAD_ANSWER,O Claude respondeu fora do formato. Tente de novo ou descreva de outro jeito.,Claude answered in the wrong format. Try again or describe it differently.,Claude respondió fuera de formato. Inténtalo de nuevo o descríbelo de otra forma.

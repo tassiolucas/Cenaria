@@ -25,6 +25,11 @@ const SHAPES := {
 	"light": '<circle cx="12" cy="9" r="6.5" fill="{c}"/><rect x="9" y="17" width="6" height="4.5" rx="1" fill="{c}"/>',
 	"person": '<circle cx="12" cy="6" r="3.8" fill="{c}"/><path d="M5 21.5c0-5.5 3-8.5 7-8.5s7 3 7 8.5z" fill="{c}"/>',
 	"box": '<path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2zM3.5 7.2l8.5 4.8 8.5-4.8M12 12v9.5" S/>',
+	"zoom_in": '<circle cx="10.5" cy="10.5" r="6.5" S/><path d="M15.5 15.5L21 21M7.8 10.5h5.4M10.5 7.8v5.4" S/>',
+	"zoom_out": '<circle cx="10.5" cy="10.5" r="6.5" S/><path d="M15.5 15.5L21 21M7.8 10.5h5.4" S/>',
+	"cut": '<circle cx="6" cy="6.5" r="2.8" S/><circle cx="6" cy="17.5" r="2.8" S/><path d="M8.3 8.2L20 18M8.3 15.8L20 6" S/>',
+	"copy": '<rect x="9" y="9" width="11" height="11" rx="2" S/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" S/>',
+	"trash": '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" S/>',
 	"sparkle": '<path d="M11 3l2.2 6.3L19.5 11.5l-6.3 2.2L11 20l-2.2-6.3L2.5 11.5l6.3-2.2z" fill="{c}"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z" fill="{c}"/>',
 }
 

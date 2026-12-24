@@ -96,6 +96,45 @@ func duplicate_take(take_id: String) -> Dictionary:
 	return {}
 
 
+## Take novo que continua de onde `source_id` está no tempo `at`: mesmos elementos (e ids),
+## parados onde estavam naquele instante, sem keyframes. Com `stage_only`, leva só câmeras e luzes.
+func new_take(source_id: String, at: float, stage_only := false) -> Dictionary:
+	for s in data.scenes:
+		for src in s.takes:
+			if src.id != source_id:
+				continue
+			var take := _empty_take(_next_take_number(s), src.id)
+			take.duration = 4.0
+			take.activeCameraId = src.get("activeCameraId", "")
+			if src.has("sky"):
+				take.sky = src.sky
+			var keys := {}
+			for trk in src.tracks:
+				keys[trk.elementId] = trk.keys
+			for el in src.elements:
+				if stage_only and el.kind != "camera" and el.kind != "light":
+					continue
+				var copy: Dictionary = el.duplicate(true)
+				var v := Anim.sample(el, keys.get(el.id, []), at)
+				copy.pos = Anim.arr(v.pos)
+				copy.rot = Anim.arr(v.rot)
+				copy.scale = Anim.arr(v.scale)
+				if el.kind == "camera":
+					copy.props = copy.get("props", {})
+					copy.props.lens = v.lens
+				take.elements.append(copy)
+			s.takes.append(take)
+			project_changed.emit()
+			return take
+	return {}
+
+
+func remove_take(take_id: String) -> void:
+	for s in data.scenes:
+		s.takes = s.takes.filter(func(t): return t.id != take_id)
+	project_changed.emit()
+
+
 func _next_take_number(scene: Dictionary) -> int:
 	var n := 0
 	for t in scene.takes:
