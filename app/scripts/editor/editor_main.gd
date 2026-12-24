@@ -105,6 +105,9 @@ func _ready() -> void:
 func _make_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = 17
+	for type in ["Button", "MenuButton", "OptionButton", "CheckButton"]:
+		t.set_constant("icon_max_width", type, 22)
+		t.set_constant("h_separation", type, 8)
 	var panel := StyleBoxFlat.new()
 	panel.bg_color = Color("#16181d")
 	panel.set_content_margin_all(10)
@@ -185,6 +188,15 @@ func _btn(text: String, cb: Callable, toggle := false) -> Button:
 	return b
 
 
+## Botão com ícone vetorial (e texto opcional).
+func _ibtn(icon: String, text: String, cb: Callable, toggle := false, color: Color = Icons.DEFAULT_COLOR) -> Button:
+	var b := _btn(text, cb, toggle)
+	b.icon = Icons.tex(icon, color)
+	if text == "":
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return b
+
+
 func _spacer() -> Control:
 	var c := Control.new()
 	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -197,7 +209,8 @@ func _build_top_bar() -> Control:
 	h.add_theme_constant_override("separation", 8)
 	p.add_child(h)
 	var menu := MenuButton.new()
-	menu.text = "☰ " + tr("APP_NAME")
+	menu.text = tr("APP_NAME")
+	menu.icon = Icons.tex("menu")
 	menu.custom_minimum_size = Vector2(48, 48)
 	menu.flat = false
 	var pm := menu.get_popup()
@@ -216,7 +229,7 @@ func _build_top_bar() -> Control:
 		mode_buttons[m] = b
 		h.add_child(b)
 	h.add_child(_spacer())
-	view_button = _btn("🎥 " + tr("VIEW_CAMERA"), _toggle_view, true)
+	view_button = _ibtn("camera", tr("VIEW_CAMERA"), _toggle_view, true)
 	h.add_child(view_button)
 	var asp := OptionButton.new()
 	asp.custom_minimum_size = Vector2(110, 48)
@@ -225,7 +238,7 @@ func _build_top_bar() -> Control:
 		asp.add_item(a)
 	asp.item_selected.connect(func(i): aspect = ASPECTS[i]; _apply_view())
 	h.add_child(asp)
-	record_button = _btn("● " + tr("RECORD"), _start_recording)
+	record_button = _ibtn("record", tr("RECORD"), _start_recording, false, Icons.RED)
 	record_button.add_theme_color_override("font_color", Color("#ff6b6b"))
 	h.add_child(record_button)
 	return p
@@ -244,7 +257,8 @@ func _build_outliner() -> Control:
 	head.add_child(title)
 	head.add_child(_spacer())
 	var add := MenuButton.new()
-	add.text = "＋ " + tr("ADD")
+	add.text = tr("ADD")
+	add.icon = Icons.tex("plus")
 	add.flat = false
 	add.custom_minimum_size = Vector2(48, 48)
 	var pm := add.get_popup()
@@ -257,12 +271,17 @@ func _build_outliner() -> Control:
 			pm.add_separator()
 		else:
 			pm.add_item(tr(items[i][0]), i)
+			if items[i][1] == "ai":
+				pm.set_item_icon(pm.get_item_index(i), Icons.tex("sparkle", Icons.YELLOW))
+				pm.set_item_icon_max_width(pm.get_item_index(i), 22)
 	pm.id_pressed.connect(func(id): _add(items[id][1]))
 	head.add_child(add)
 	v.add_child(head)
 	outliner = ItemList.new()
 	outliner.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	outliner.add_theme_font_size_override("font_size", 18)
+	outliner.fixed_icon_size = Vector2i(24, 24)
+	outliner.add_theme_constant_override("icon_margin", 8)
 	outliner.item_selected.connect(func(i): _select(outliner.get_item_metadata(i)))
 	v.add_child(outliner)
 	var row := HBoxContainer.new()
@@ -331,7 +350,7 @@ func _build_viewport() -> Control:
 	status_label.add_theme_font_size_override("font_size", 16)
 	status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	area.add_child(status_label)
-	camera_here_button = _btn("📍 " + tr("CAMERA_HERE"), _camera_here)
+	camera_here_button = _ibtn("pin", tr("CAMERA_HERE"), _camera_here)
 	camera_here_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	camera_here_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	camera_here_button.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -370,19 +389,19 @@ func _build_timeline() -> Control:
 	take_select.item_selected.connect(func(i): Project.select_take(take_select.get_item_metadata(i)); _rebuild_all())
 	row.add_child(take_select)
 	row.add_child(_btn(tr("TAKE_DUPLICATE"), func(): Project.duplicate_take(Project.current_take_id); _rebuild_all(); _changed()))
-	play_button = _btn("▶", _toggle_play)
+	play_button = _ibtn("play", "", _toggle_play)
 	play_button.custom_minimum_size = Vector2(64, 48)
 	row.add_child(play_button)
 	time_label = Label.new()
 	time_label.custom_minimum_size = Vector2(110, 0)
 	time_label.add_theme_font_size_override("font_size", 18)
 	row.add_child(time_label)
-	row.add_child(_btn("◀◆", func(): _jump_key(-1)))
-	var addk := _btn("◆ " + tr("KEY_ADD"), _add_key)
+	row.add_child(_ibtn("prev_key", "", func(): _jump_key(-1)))
+	var addk := _ibtn("key", tr("KEY_ADD"), _add_key, false, Icons.YELLOW)
 	addk.add_theme_color_override("font_color", Color("#ffd166"))
 	row.add_child(addk)
-	row.add_child(_btn("◆▶", func(): _jump_key(1)))
-	row.add_child(_btn("✕ " + tr("KEY_REMOVE"), _remove_key))
+	row.add_child(_ibtn("next_key", "", func(): _jump_key(1)))
+	row.add_child(_ibtn("close", tr("KEY_REMOVE"), _remove_key))
 	var auto := CheckButton.new()
 	auto.text = tr("AUTO_KEY")
 	auto.button_pressed = auto_key
@@ -426,14 +445,14 @@ func _build_timeline() -> Control:
 	var brow := HBoxContainer.new()
 	brow.add_theme_constant_override("separation", 8)
 	v.add_child(brow)
-	brow.add_child(_btn("＋ " + tr("SEQ_ADD"), _seq_add))
+	brow.add_child(_ibtn("plus", tr("SEQ_ADD"), _seq_add))
 	brow.add_child(_btn(tr("SEQ_SPLIT"), _seq_split))
-	brow.add_child(_btn("◀", func(): _seq_move(-1)))
-	brow.add_child(_btn("▶", func(): _seq_move(1)))
+	brow.add_child(_ibtn("arrow_left", "", func(): _seq_move(-1)))
+	brow.add_child(_ibtn("arrow_right", "", func(): _seq_move(1)))
 	brow.add_child(_btn(tr("SEQ_REMOVE"), _seq_remove))
 	brow.add_child(_spacer())
-	brow.add_child(_btn("▶ " + tr("SEQ_PLAY"), _seq_toggle_play))
-	var exp := _btn("● " + tr("SEQ_EXPORT"), _seq_export)
+	brow.add_child(_ibtn("play", tr("SEQ_PLAY"), _seq_toggle_play))
+	var exp := _ibtn("record", tr("SEQ_EXPORT"), _seq_export, false, Icons.RED)
 	exp.add_theme_color_override("font_color", Color("#ff6b6b"))
 	brow.add_child(exp)
 	return p
@@ -510,19 +529,18 @@ func _rebuild_all() -> void:
 
 # ---------------------------------------------------------------- lista da cena
 
-const KIND_ICON := {"camera": "🎥", "light": "💡", "character": "🧍", "object": "📦"}
+const KIND_ICON := {"camera": "camera", "light": "light", "character": "person", "object": "box"}
 
 
 func _refresh_outliner() -> void:
 	outliner.clear()
 	var active: Dictionary = Project.active_camera()
 	for el in Project.current_take().elements:
-		var label: String = KIND_ICON.get(el.kind, "📦") + "  " + el.get("title", "?")
-		if el.kind == "camera" and el.id == active.get("id", ""):
-			label += "  ●"
-		if not Project.keys_for(el.id).is_empty():
-			label += "  ◆"
-		var i := outliner.add_item(label)
+		# câmera que grava fica vermelha; losango amarelo no canto = elemento animado
+		var recording_cam: bool = el.kind == "camera" and el.id == active.get("id", "")
+		var animated: bool = not Project.keys_for(el.id).is_empty()
+		var icon := Icons.tex(KIND_ICON.get(el.kind, "box"), Icons.RED if recording_cam else Icons.DEFAULT_COLOR, animated)
+		var i := outliner.add_item(el.get("title", "?"), icon)
 		outliner.set_item_metadata(i, el.id)
 		if el.id == selected_id:
 			outliner.select(i)
@@ -760,7 +778,9 @@ func _camera_fields(el: Dictionary, v: Dictionary) -> void:
 	var lens_spin := _spin(v.lens, 1.0, func(val): _commit(el, {"lens": val}), 8.0, 300.0)
 	lens_spin.suffix = "mm"
 	var presets := MenuButton.new()
-	presets.text = tr("PRESETS") + " ▾"
+	presets.text = tr("PRESETS")
+	presets.icon = Icons.tex("chevron")
+	presets.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	presets.flat = false
 	presets.custom_minimum_size = Vector2(96, 44)
 	for l in LENSES:
@@ -778,7 +798,7 @@ func _camera_fields(el: Dictionary, v: Dictionary) -> void:
 	use.toggled.connect(func(_on): _make_active(el))
 	inspector.add_child(use)
 	inspector.add_child(_btn(tr("LOOK_THROUGH"), func(): _make_active(el); view_camera = true; _apply_view()))
-	inspector.add_child(_btn("📍 " + tr("CAMERA_HERE"), _camera_here))
+	inspector.add_child(_ibtn("pin", tr("CAMERA_HERE"), _camera_here))
 
 
 func _make_active(el: Dictionary) -> void:
@@ -1133,7 +1153,7 @@ func _seq_toggle_play() -> void:
 		status_label.text = tr("SEQ_EMPTY")
 		return
 	playing = false
-	play_button.text = "▶"
+	play_button.icon = Icons.tex("play")
 	seq_t = 0.0
 	seq_playing = true
 	_seq_apply(0.0)
@@ -1221,7 +1241,7 @@ func _apply_time() -> void:
 
 func _toggle_play() -> void:
 	playing = not playing
-	play_button.text = "❚❚" if playing else "▶"
+	play_button.icon = Icons.tex("pause" if playing else "play")
 	if playing and time >= Project.current_take().duration - 0.01:
 		time = 0.0
 
@@ -1629,7 +1649,7 @@ func _start_recording() -> void:
 		status_label.text = tr("NO_CAMERA")
 		return
 	playing = false
-	play_button.text = "▶"
+	play_button.icon = Icons.tex("play")
 	record_button.disabled = true
 	world.cams[cam_el.id].current = true
 	world.set_gizmos_visible(false)

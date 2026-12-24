@@ -31,7 +31,9 @@ func _init() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	var close := Button.new()
-	close.text = "✕"
+	close.icon = Icons.tex("close")
+	close.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	close.add_theme_constant_override("icon_max_width", 22)
 	close.custom_minimum_size = Vector2(48, 44)
 	close.pressed.connect(hide)
 	head.add_child(close)
