@@ -46,7 +46,7 @@ var hint_label: Label
 var play_button: Button
 var tracks_view: Control
 var overlay: Control
-var auto_key := true
+var auto_key := false   # desligado ao abrir: mexer num objeto parado fora do início não cria animação sem querer
 var ai_panel: AiPanel
 var active_axis := -1
 var tl_mode := ""            # "", "scrub", "key", "trim_l", "trim_r", "clip"
@@ -3691,6 +3691,18 @@ func _ux_checks() -> void:
 	var vp := _on_viewport_input
 	var tl := _on_tl_input
 	var cam_id: String = Project.active_camera().id
+	# Auto keyframe vem desligado: mover um objeto parado fora do início só muda o lugar dele
+	var cesto := _ux_el("Cesto")
+	var cesto_pos := Anim.v3(cesto.pos)
+	_film_seek(2.0)
+	_commit(cesto, {"pos": cesto_pos + Vector3(0.5, 0, 0)})
+	_ux(not auto_key and Project.keys_for(cesto.id).is_empty() and Anim.v3(cesto.pos).distance_to(cesto_pos + Vector3(0.5, 0, 0)) < 0.001,
+		"Auto keyframe vem desligado: mover o cesto em 2 s não cria keyframe")
+	_commit(cesto, {"pos": cesto_pos})
+	_film_seek(0.0)
+	_history_commit()
+	history.reset(Project.data, _history_ctx())
+	auto_key = true   # as provas seguintes usam o Auto keyframe ligado
 	_ux(pip_box.visible and pip_viewport.world_3d == sub_viewport.find_world_3d(), "monitor da câmera aparece na vista livre")
 
 	# desfazer e refazer

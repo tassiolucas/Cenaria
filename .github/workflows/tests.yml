@@ -24,7 +24,7 @@ jobs:
           grep "UX " gestos.log
           if grep -q "UX FALHA" gestos.log; then exit 1; fi
           grep -q "UX fim" gestos.log
-          test "$(grep -c 'UX ok' gestos.log)" -ge 52
+          test "$(grep -c 'UX ok' gestos.log)" -ge 53
       - name: Prova de gravação (desktop, sequência de PNG, com o roteiro ao lado)
         run: |
           E=~/.local/share/godot/app_userdata/Cenaria/Exportados
