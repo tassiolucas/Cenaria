@@ -1,0 +1,252 @@
+[   0% ] [90m[1mloading_editor_layout[22m | Started Loading editor (5 steps)[39m[0m
+[   0% ] [90m[1mloading_editor_layout[22m | Loading editor layout...[39m[0m
+[  16% ] [90m[1mloading_editor_layout[22m | Loading docks...[39m[0m
+[92m[ DONE ][39m [1mloading_editor_layout[22m
+[0m
+ERROR: No GDExtension library found for current OS and architecture (macos.x86_64) in configuration file: res://addons/cenaria_video/cenaria_video.gdextension
+   at: parse_gdextension_file (core/extension/gdextension_library_loader.cpp:400)
+ERROR: GDExtension dynamic library not found: 'res://addons/cenaria_video/cenaria_video.gdextension'.
+   at: open_library (core/extension/gdextension.cpp:808)
+ERROR: Error loading extension: 'res://addons/cenaria_video/cenaria_video.gdextension'.
+   at: load_extensions (core/extension/gdextension_manager.cpp:339)
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+[   0% ] [90m[1mfirst_scan_filesystem[22m | Started Project initialization (5 steps)[39m[0m
+[   0% ] [90m[1mfirst_scan_filesystem[22m | Scanning file structure...[39m[0m
+[  16% ] [90m[1mfirst_scan_filesystem[22m | Loading global class names...[39m[0m
+[  33% ] [90m[1mfirst_scan_filesystem[22m | Verifying GDExtensions...[39m[0m
+ERROR: No GDExtension library found for current OS and architecture (macos.x86_64) in configuration file: res://addons/cenaria_video/cenaria_video.gdextension
+   at: parse_gdextension_file (core/extension/gdextension_library_loader.cpp:400)
+ERROR: GDExtension dynamic library not found: 'res://addons/cenaria_video/cenaria_video.gdextension'.
+   at: open_library (core/extension/gdextension.cpp:808)
+[  50% ] [90m[1mfirst_scan_filesystem[22m | Creating autoload scripts...[39m[0m
+[  66% ] [90m[1mfirst_scan_filesystem[22m | Initializing plugins...[39m[0m
+[  83% ] [90m[1mfirst_scan_filesystem[22m | Starting file scan...[39m[0m
+[92m[ DONE ][39m [1mfirst_scan_filesystem[22m
+[0m
+ERROR: No GDExtension library found for current OS and architecture (macos.x86_64) in configuration file: res://addons/cenaria_video/cenaria_video.gdextension
+   at: parse_gdextension_file (core/extension/gdextension_library_loader.cpp:400)
+ERROR: GDExtension dynamic library not found: 'res://addons/cenaria_video/cenaria_video.gdextension'.
+   at: open_library (core/extension/gdextension.cpp:808)
+[   0% ] [90m[1mexport[22m | Started Exporting for iOS (Project Files Only) (2 steps)[39m[0m
+[   0% ] [90m[1mexport[22m | Making .pck[39m[0m
+[   0% ] [90m[1msavepack[22m | Started Packing (102 steps)[39m[0m
+[   1% ] [90m[1msavepack[22m | Storing File: res://addons/cenaria_video/cenaria_video.gdextension[39m[0m
+[   4% ] [90m[1msavepack[22m | Storing File: res://addons/cenaria_video/export_plugin.gdc[39m[0m
+[   7% ] [90m[1msavepack[22m | Storing File: res://addons/cenaria_video/plugin.gdc[39m[0m
+[  11% ] [90m[1msavepack[22m | Storing File: res://i18n/strings.csv.import[39m[0m
+[  14% ] [90m[1msavepack[22m | Storing File: res://i18n/strings.en.translation[39m[0m
+[  17% ] [90m[1msavepack[22m | Storing File: res://i18n/strings.es.translation[39m[0m
+[  21% ] [90m[1msavepack[22m | Storing File: res://i18n/strings.pt.translation[39m[0m
+[  24% ] [90m[1msavepack[22m | Storing File: res://.godot/exported/133200997/export-3ad5c15c4f3250da0cc7c1af1770d85f-main.scn[39m[0m
+[  27% ] [90m[1msavepack[22m | Storing File: res://scripts/core/anim.gdc[39m[0m
+[  31% ] [90m[1msavepack[22m | Storing File: res://scripts/core/direction.gdc[39m[0m
+[  33% ] [90m[1msavepack[22m | Storing File: res://scripts/core/framing.gdc[39m[0m
+[  36% ] [90m[1msavepack[22m | Storing File: res://scripts/core/history.gdc[39m[0m
+[  40% ] [90m[1msavepack[22m | Storing File: res://scripts/core/project_file.gdc[39m[0m
+[  43% ] [90m[1msavepack[22m | Storing File: res://scripts/core/project_state.gdc[39m[0m
+[  46% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/ai_panel.gdc[39m[0m
+[  50% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/caret_bar.gdc[39m[0m
+[  53% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/editor_main.gdc[39m[0m
+[  56% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/element_list.gdc[39m[0m
+[  60% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/icons.gdc[39m[0m
+[  63% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/notes_panel.gdc[39m[0m
+[  66% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/orbit_cam.gdc[39m[0m
+[  69% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/sample_raffi.gdc[39m[0m
+[  72% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/script_panel.gdc[39m[0m
+[  75% ] [90m[1msavepack[22m | Storing File: res://scripts/io/gltf_loader.gdc[39m[0m
+[  79% ] [90m[1msavepack[22m | Storing File: res://scripts/recording/recorder.gdc[39m[0m
+[  82% ] [90m[1msavepack[22m | Storing File: res://scripts/scene/camera_rig.gdc[39m[0m
+[  85% ] [90m[1msavepack[22m | Storing File: res://scripts/scene/scene_world.gdc[39m[0m
+[  89% ] [90m[1msavepack[22m | Storing File: res://tests/run_tests.gdc[39m[0m
+[  92% ] [90m[1msavepack[22m | Storing File: res://.godot/imported/icon.svg-218a8f2b3041327d8a5756f3a245f83b.ctex[39m[0m
+[  92% ] [90m[1msavepack[22m | Storing File: res://icon.svg.import[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://.godot/imported/icon_1024.png-cd7369e72d3acb65135465e2ce46cc61.ctex[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://icon_1024.png.import[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://addons/cenaria_video/export_plugin.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://addons/cenaria_video/plugin.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scenes/main.tscn.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/core/anim.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/core/direction.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/core/framing.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/core/history.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/core/project_file.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/core/project_state.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/ai_panel.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/caret_bar.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/editor_main.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/element_list.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/icons.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/notes_panel.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/orbit_cam.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/sample_raffi.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/editor/script_panel.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/io/gltf_loader.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/recording/recorder.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/scene/camera_rig.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://scripts/scene/scene_world.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://tests/run_tests.gd.remap[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://.godot/global_script_class_cache.cfg[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://icon.svg[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://.godot/extension_list.cfg[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://.godot/uid_cache.bin[39m[0m
+[  95% ] [90m[1msavepack[22m | Storing File: res://project.binary[39m[0m
+[92m[ DONE ][39m [1msavepack[22m
+[0m
+[  33% ] [90m[1mexport[22m | Extracting and configuring Xcode project[39m[0m
+Static framework: libgodot.ios.release.xcframework
+Unzipping...
+READ: AccessKit.xcframework/
+READ: AccessKit.xcframework/Info.plist
+ADDING: AccessKit.xcframework/Info.plist size: 1121
+Creating ../build/ios/AccessKit.xcframework
+READ: AccessKit.xcframework/ios-arm64-simulator/
+READ: AccessKit.xcframework/ios-arm64-simulator/libaccesskit.a
+ADDING: AccessKit.xcframework/ios-arm64-simulator/libaccesskit.a size: 9347824
+Creating ../build/ios/AccessKit.xcframework/ios-arm64-simulator
+READ: AccessKit.xcframework/ios-arm64/
+READ: AccessKit.xcframework/ios-arm64/libaccesskit.a
+ADDING: AccessKit.xcframework/ios-arm64/libaccesskit.a size: 9364640
+Creating ../build/ios/AccessKit.xcframework/ios-arm64
+READ: data.pck
+READ: godot_apple_embedded/
+READ: godot_apple_embedded/dylibs/
+READ: godot_apple_embedded/dylibs/empty
+ADDING: Cenaria/dylibs/empty size: 42
+Creating ../build/ios/Cenaria/dylibs
+READ: godot_apple_embedded/en.lproj/
+READ: godot_apple_embedded/en.lproj/InfoPlist.strings
+ADDING: Cenaria/en.lproj/InfoPlist.strings size: 44
+Creating ../build/ios/Cenaria/en.lproj
+READ: godot_apple_embedded/Images.xcassets/
+READ: godot_apple_embedded/Images.xcassets/SplashImage.imageset/
+READ: godot_apple_embedded/Images.xcassets/SplashImage.imageset/splash@3x.png
+ADDING: Cenaria/Images.xcassets/SplashImage.imageset/splash@3x.png size: 14701
+Creating ../build/ios/Cenaria/Images.xcassets/SplashImage.imageset
+READ: godot_apple_embedded/Images.xcassets/SplashImage.imageset/Contents.json
+ADDING: Cenaria/Images.xcassets/SplashImage.imageset/Contents.json size: 343
+READ: godot_apple_embedded/Images.xcassets/SplashImage.imageset/splash@2x.png
+ADDING: Cenaria/Images.xcassets/SplashImage.imageset/splash@2x.png size: 14701
+READ: godot_apple_embedded/godot_apple_embedded-Info.plist
+ADDING: Cenaria/Cenaria-Info.plist size: 2476
+READ: godot_apple_embedded/export_options.plist
+ADDING: Cenaria/export_options.plist size: 458
+READ: godot_apple_embedded/dummy.cpp
+ADDING: Cenaria/dummy.cpp size: 3099
+READ: godot_apple_embedded/dummy.h
+ADDING: Cenaria/dummy.h size: 2285
+READ: godot_apple_embedded/dummy.swift
+ADDING: Cenaria/dummy.swift size: 2252
+READ: godot_apple_embedded/Launch Screen.storyboard
+ADDING: Cenaria/Launch Screen.storyboard size: 3025
+READ: godot_apple_embedded/godot_apple_embedded.entitlements
+ADDING: Cenaria/Cenaria.entitlements size: 190
+READ: godot_apple_embedded.xcodeproj/
+READ: godot_apple_embedded.xcodeproj/project.xcworkspace/
+READ: godot_apple_embedded.xcodeproj/project.xcworkspace/contents.xcworkspacedata
+ADDING: Cenaria.xcodeproj/project.xcworkspace/contents.xcworkspacedata size: 153
+Creating ../build/ios/Cenaria.xcodeproj/project.xcworkspace
+READ: godot_apple_embedded.xcodeproj/xcshareddata/
+READ: godot_apple_embedded.xcodeproj/xcshareddata/xcschemes/
+READ: godot_apple_embedded.xcodeproj/xcshareddata/xcschemes/godot_apple_embedded.xcscheme
+ADDING: Cenaria.xcodeproj/xcshareddata/xcschemes/Cenaria.xcscheme size: 3432
+Creating ../build/ios/Cenaria.xcodeproj/xcshareddata/xcschemes
+READ: godot_apple_embedded.xcodeproj/project.pbxproj
+ADDING: Cenaria.xcodeproj/project.pbxproj size: 16994
+READ: libgodot_camera.ios.debug.xcframework/
+READ: libgodot_camera.ios.debug.xcframework/Info.plist
+READ: libgodot_camera.ios.debug.xcframework/ios-arm64_x86_64-simulator/
+READ: libgodot_camera.ios.debug.xcframework/ios-arm64_x86_64-simulator/empty
+READ: libgodot_camera.ios.debug.xcframework/ios-arm64_x86_64-simulator/libgodot_camera.a
+READ: libgodot_camera.ios.debug.xcframework/ios-arm64/
+READ: libgodot_camera.ios.debug.xcframework/ios-arm64/empty
+READ: libgodot_camera.ios.debug.xcframework/ios-arm64/libgodot_camera.a
+READ: libgodot_camera.ios.release.xcframework/
+READ: libgodot_camera.ios.release.xcframework/ios-arm64/
+READ: libgodot_camera.ios.release.xcframework/ios-arm64/empty
+READ: libgodot_camera.ios.release.xcframework/ios-arm64/libgodot_camera.a
+READ: libgodot_camera.ios.release.xcframework/ios-arm64_x86_64-simulator/
+READ: libgodot_camera.ios.release.xcframework/ios-arm64_x86_64-simulator/empty
+READ: libgodot_camera.ios.release.xcframework/ios-arm64_x86_64-simulator/libgodot_camera.a
+READ: libgodot_camera.ios.release.xcframework/Info.plist
+READ: libgodot_camera.visionos.debug.xcframework/
+READ: libgodot_camera.visionos.debug.xcframework/Info.plist
+ADDING: libgodot_camera.visionos.debug.xcframework/Info.plist size: 1011
+Creating ../build/ios/libgodot_camera.visionos.debug.xcframework
+READ: libgodot_camera.visionos.debug.xcframework/xros-arm64-simulator/
+READ: libgodot_camera.visionos.debug.xcframework/xros-arm64-simulator/empty
+ADDING: libgodot_camera.visionos.debug.xcframework/xros-arm64-simulator/empty size: 42
+Creating ../build/ios/libgodot_camera.visionos.debug.xcframework/xros-arm64-simulator
+READ: libgodot_camera.visionos.debug.xcframework/xros-arm64/
+READ: libgodot_camera.visionos.debug.xcframework/xros-arm64/empty
+ADDING: libgodot_camera.visionos.debug.xcframework/xros-arm64/empty size: 42
+Creating ../build/ios/libgodot_camera.visionos.debug.xcframework/xros-arm64
+READ: libgodot_camera.visionos.release.xcframework/
+READ: libgodot_camera.visionos.release.xcframework/xros-arm64-simulator/
+READ: libgodot_camera.visionos.release.xcframework/xros-arm64-simulator/empty
+ADDING: libgodot_camera.visionos.release.xcframework/xros-arm64-simulator/empty size: 42
+Creating ../build/ios/libgodot_camera.visionos.release.xcframework/xros-arm64-simulator
+READ: libgodot_camera.visionos.release.xcframework/xros-arm64/
+READ: libgodot_camera.visionos.release.xcframework/xros-arm64/empty
+ADDING: libgodot_camera.visionos.release.xcframework/xros-arm64/empty size: 42
+Creating ../build/ios/libgodot_camera.visionos.release.xcframework/xros-arm64
+READ: libgodot_camera.visionos.release.xcframework/Info.plist
+ADDING: libgodot_camera.visionos.release.xcframework/Info.plist size: 1011
+READ: libgodot.ios.debug.xcframework/
+READ: libgodot.ios.debug.xcframework/Info.plist
+READ: libgodot.ios.debug.xcframework/ios-arm64_x86_64-simulator/
+READ: libgodot.ios.debug.xcframework/ios-arm64_x86_64-simulator/empty
+READ: libgodot.ios.debug.xcframework/ios-arm64_x86_64-simulator/libgodot.a
+READ: libgodot.ios.debug.xcframework/ios-arm64/
+READ: libgodot.ios.debug.xcframework/ios-arm64/empty
+READ: libgodot.ios.debug.xcframework/ios-arm64/libgodot.a
+READ: libgodot.ios.release.xcframework/
+READ: libgodot.ios.release.xcframework/Info.plist
+ADDING: Cenaria.xcframework/Info.plist size: 1028
+Creating ../build/ios/Cenaria.xcframework
+READ: libgodot.ios.release.xcframework/ios-arm64/
+READ: libgodot.ios.release.xcframework/ios-arm64/empty
+READ: libgodot.ios.release.xcframework/ios-arm64/libgodot.a
+ADDING: Cenaria.xcframework/ios-arm64/libgodot.a size: 171252552
+Creating ../build/ios/Cenaria.xcframework/ios-arm64
+READ: libgodot.ios.release.xcframework/ios-arm64_x86_64-simulator/
+READ: libgodot.ios.release.xcframework/ios-arm64_x86_64-simulator/empty
+READ: libgodot.ios.release.xcframework/ios-arm64_x86_64-simulator/libgodot.a
+ADDING: Cenaria.xcframework/ios-arm64_x86_64-simulator/libgodot.a size: 165322824
+Creating ../build/ios/Cenaria.xcframework/ios-arm64_x86_64-simulator
+READ: MoltenVK.xcframework/
+READ: MoltenVK.xcframework/ios-arm64_x86_64-simulator/
+READ: MoltenVK.xcframework/ios-arm64_x86_64-simulator/libMoltenVK.a
+ADDING: MoltenVK.xcframework/ios-arm64_x86_64-simulator/libMoltenVK.a size: 14134320
+Creating ../build/ios/MoltenVK.xcframework/ios-arm64_x86_64-simulator
+READ: MoltenVK.xcframework/Info.plist
+ADDING: MoltenVK.xcframework/Info.plist size: 3177
+READ: MoltenVK.xcframework/ios-arm64/
+READ: MoltenVK.xcframework/ios-arm64/libMoltenVK.a
+ADDING: MoltenVK.xcframework/ios-arm64/libMoltenVK.a size: 7132224
+Creating ../build/ios/MoltenVK.xcframework/ios-arm64
+READ: PrivacyInfo.xcprivacy
+ADDING: PrivacyInfo.xcprivacy size: 990
+Exporting launch screen storyboard
+Exporting additional assets
+[  66% ] [90m[1mexport[22m | Code-signing dylibs[39m[0m
+[92m[ DONE ][39m [1mexport[22m
+[0m
+cannot connect to daemon at tcp:5037: Connection refused
+total 648
+drwxr-xr-x  11 runner  staff     352 Dec 25 21:47 .
+drwxr-xr-x   3 runner  staff      96 Dec 25 21:46 ..
+drwxr-xr-x   5 runner  staff     160 Dec 25 21:47 AccessKit.xcframework
+drwxr-xr-x  14 runner  staff     448 Dec 25 21:47 Cenaria
+-rw-r--r--   1 runner  staff  325168 Dec 25 21:47 Cenaria.pck
+drwxr-xr-x   5 runner  staff     160 Dec 25 21:47 Cenaria.xcframework
+drwxr-xr-x   5 runner  staff     160 Dec 25 21:47 Cenaria.xcodeproj
+drwxr-xr-x   5 runner  staff     160 Dec 25 21:47 libgodot_camera.visionos.debug.xcframework
+drwxr-xr-x   5 runner  staff     160 Dec 25 21:47 libgodot_camera.visionos.release.xcframework
+drwxr-xr-x   5 runner  staff     160 Dec 25 21:47 MoltenVK.xcframework
+-rw-r--r--   1 runner  staff     990 Dec 25 21:47 PrivacyInfo.xcprivacy
+Info.plist, acesso pelo app Arquivos:
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<key>UIFileSharingEnabled</key>
+	<true/>

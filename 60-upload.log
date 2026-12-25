@@ -1,0 +1,13 @@
+Running altool at path '/Applications/Xcode_26.3.app/Contents/SharedFrameworks/ContentDelivery.framework/Resources/altool'...
+
+2026-12-25 21:50:07.248  INFO: [ContentDelivery.Uploader.600000CBC740] 
+==========================================
+UPLOAD SUCCEEDED with no errors, 1 warning
+Delivery UUID: 20efca0c-6dc1-4d4e-9a6e-e61dc17e773c
+Transferred 26592179 bytes in 0.543 seconds (48.9MB/s, 391.460Mbps)
+==========================================
+2026-12-25 21:50:07.251  WARN: [altool.600000CBC740] SDK version issue. This app was built with the iOS 26.2 SDK. Starting April 2027, iOS and iPadOS apps must be built with the iOS 27 SDK or later, included in Xcode 27 or later, in order to be uploaded to App Store Connect or submitted for distribution. (90725)
+   server_warning : 
+      code : 90725
+      description : SDK version issue. This app was built with the iOS 26.2 SDK. Starting April 2027, iOS and iPadOS apps must be built with the iOS 27 SDK or later, included in Xcode 27 or later, in order to be uploaded to App Store Connect or submitted for distribution.
+No errors, 1 warnings, uploading archive at 'build/export/Cenaria.ipa'.
