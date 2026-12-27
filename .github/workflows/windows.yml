@@ -37,7 +37,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # os builds ficam na release marcada com a tag "latest" (ela não é a "última release" da API)
-          curl -s -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest > rel.json
+          curl -sL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest > rel.json
           jq -r '.message // "release encontrada"' rel.json
           URL=$(jq -r '(.assets // [])[] | select(.name | test("^ffmpeg-n[0-9.]+-latest-win64-lgpl-[0-9.]+\\.zip$")) | .browser_download_url' rel.json | sort -V | tail -1)
           if [ -z "$URL" ]; then
