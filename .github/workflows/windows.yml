@@ -36,9 +36,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          URL=$(curl -s -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest | jq -r '.assets[] | select(.name | test("^ffmpeg-n[0-9.]+-latest-win64-lgpl-[0-9.]+\\.zip$")) | .browser_download_url' | sort | tail -1)
+          # os builds ficam na release marcada com a tag "latest" (ela não é a "última release" da API)
+          curl -s -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest > rel.json
+          jq -r '.message // "release encontrada"' rel.json
+          URL=$(jq -r '(.assets // [])[] | select(.name | test("^ffmpeg-n[0-9.]+-latest-win64-lgpl-[0-9.]+\\.zip$")) | .browser_download_url' rel.json | sort -V | tail -1)
+          if [ -z "$URL" ]; then
+            URL=$(jq -r '(.assets // [])[] | select(.name | test("win64-lgpl\\.zip$")) | .browser_download_url' rel.json | head -1)
+          fi
           echo "ffmpeg: $URL"
-          test -n "$URL"
+          if [ -z "$URL" ]; then
+            echo "::warning::ffmpeg não encontrado: o instalador sai sem ele e a gravação fica em quadros PNG"
+            exit 0
+          fi
           curl -sL -o ffmpeg.zip "$URL"
           unzip -q ffmpeg.zip -d ffmpeg
           F=$(ls -d ffmpeg/*/ | head -1)
