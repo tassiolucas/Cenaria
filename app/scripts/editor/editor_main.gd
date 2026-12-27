@@ -155,6 +155,9 @@ func _ready() -> void:
 	if lang >= 0 and lang + 1 < cli.size():
 		TranslationServer.set_locale(cli[lang + 1])
 	theme = _make_theme()
+	if is_pc() and not ("--shot" in cli or "--record-test" in cli):
+		get_window().min_size = Vector2i(1100, 760)
+		get_window().mode = Window.MODE_MAXIMIZED
 	_build_layout()
 	# o monitor olha para o mesmo mundo 3D da área principal
 	pip_viewport.world_3d = sub_viewport.find_world_3d()
@@ -162,6 +165,7 @@ func _ready() -> void:
 	recorder = Recorder.new()
 	add_child(recorder)
 	recorder.progress.connect(func(f, total): status_label.text = "%s %d/%d" % [export_step if exporting else tr("RECORDING"), f, total])
+	recorder.encoding.connect(func(): status_label.text = tr("EXPORT_STEP_ENCODE"))
 	save_timer = Timer.new()
 	save_timer.one_shot = true
 	save_timer.wait_time = 1.0
@@ -342,6 +346,11 @@ func _build_top_bar() -> Control:
 	pm.add_check_item(tr("MENU_MONITOR"), 4)
 	pm.set_item_checked(pm.get_item_index(4), pip_enabled)
 	pm.add_item(tr("MENU_HELP"), 5)
+	if is_pc():
+		pm.add_item(tr("MENU_FOLDER"), 8)
+	pm.add_separator()
+	pm.add_item("Cenaria · " + BuildInfo.LABEL, 99)
+	pm.set_item_disabled(pm.get_item_index(99), true)
 	pm.id_pressed.connect(_on_main_menu)
 	h.add_child(menu)
 	undo_button = _ibtn("undo", "", _undo)
@@ -880,21 +889,97 @@ func _history_apply(step: Dictionary, message: String) -> void:
 	_toast(message)
 
 
+## No computador (ou com teclado no tablet) o editor inteiro responde ao teclado. Os campos de
+## texto ficam com as teclas enquanto têm o foco; aqui só chega o que ninguém usou.
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not event.pressed or event.echo:
+	if not event.pressed or recorder.recording or exporting:
 		return
-	if event.is_command_or_control_pressed() and event.keycode == KEY_Z:
-		if event.shift_pressed:
-			_redo()
-		else:
-			_undo()
+	if _shortcut(event):
 		get_viewport().set_input_as_handled()
-	elif event.is_command_or_control_pressed() and event.keycode == KEY_Y:
-		_redo()
-		get_viewport().set_input_as_handled()
-	elif event.keycode == KEY_SPACE:
-		_toggle_play()
-		get_viewport().set_input_as_handled()
+
+
+static func is_pc() -> bool:
+	return OS.has_feature("pc")
+
+
+func _shortcut(event: InputEventKey) -> bool:
+	var key := event.keycode
+	var ctrl := event.is_command_or_control_pressed()
+	var shift := event.shift_pressed
+	# andar no tempo aceita tecla segurada; o resto vale só no primeiro toque
+	if key in [KEY_LEFT, KEY_RIGHT] and not ctrl:
+		_film_seek(clamp(_film_t() + (1.0 if shift else 0.1) * (1.0 if key == KEY_RIGHT else -1.0), 0.0, _seq_total()))
+		return true
+	if event.echo:
+		return false
+	if ctrl:
+		match key:
+			KEY_Z:
+				if shift:
+					_redo()
+				else:
+					_undo()
+			KEY_Y:
+				_redo()
+			KEY_S:
+				if shift:
+					_save_copy()
+				else:
+					_toast(tr("SAVED") if _save_now() else tr("SAVE_FAILED"))
+			KEY_O:
+				_open_projects()
+			KEY_D:
+				if selected_id != "":
+					_duplicate_selected()
+			_:
+				return false
+		return true
+	match key:
+		KEY_SPACE:
+			_toggle_play()
+		KEY_DELETE, KEY_BACKSPACE:
+			if selected_id == "":
+				return false
+			_delete_selected()
+		KEY_W, KEY_E, KEY_R:
+			var m: String = {KEY_W: "move", KEY_E: "rotate", KEY_R: "scale"}[key]
+			if mode_buttons.has(m):
+				mode_buttons[m].button_pressed = true
+			_set_mode(m)
+		KEY_K:
+			if shift:
+				_remove_key()
+			else:
+				_add_key()
+		KEY_N:
+			_open_notes()
+		KEY_UP, KEY_COMMA:
+			_jump_key(-1)
+		KEY_DOWN, KEY_PERIOD:
+			_jump_key(1)
+		KEY_HOME:
+			_film_seek(0.0)
+		KEY_END:
+			_film_seek(_seq_total())
+		KEY_F:
+			_frame(selected_id)
+		KEY_C:
+			_toggle_view()
+			view_button.set_pressed_no_signal(view_camera)
+		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
+			_tl_zoom_step(1.25)
+		KEY_MINUS, KEY_KP_SUBTRACT:
+			_tl_zoom_step(0.8)
+		KEY_ESCAPE:
+			_select("")
+		KEY_F1:
+			_open_help()
+		KEY_F11:
+			var w := get_window()
+			w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+		_:
+			return false
+	return true
 
 
 ## Aviso curto no alto da área 3D, que some sozinho.
@@ -925,7 +1010,10 @@ func _open_help() -> void:
 		head.add_child(title)
 		head.add_child(_ibtn("close", "", func(): help_panel.hide()))
 		v.add_child(head)
-		for key in ["HELP_VIEW", "HELP_SELECT", "HELP_CAMERA", "HELP_UNDO", "HELP_TIMELINE", "HELP_LIST", "HELP_NOTES", "HELP_FILES"]:
+		var topics := ["HELP_VIEW", "HELP_SELECT", "HELP_CAMERA", "HELP_UNDO", "HELP_TIMELINE", "HELP_LIST", "HELP_NOTES", "HELP_FILES"]
+		if is_pc():
+			topics = ["HELP_PC_MOUSE", "HELP_PC_KEYS", "HELP_PC_TIME", "HELP_CAMERA", "HELP_NOTES", "HELP_PC_FILES"]
+		for key in topics:
 			var l := Label.new()
 			l.text = tr(key)
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -940,6 +1028,9 @@ func _on_main_menu(id: int) -> void:
 	match id:
 		2:
 			_toast(tr("SAVED") if _save_now() else tr("SAVE_FAILED"))
+			return
+		8:
+			OS.shell_open(OS.get_user_data_dir())
 			return
 		4:
 			pip_enabled = not pip_enabled
@@ -2443,7 +2534,7 @@ func _update_hint() -> void:
 	if view_camera:
 		hint_label.text = tr("HINT_PILOT") if cam_pilot else tr("HINT_CAMERA")
 	else:
-		hint_label.text = tr("HINT_FREE") + " · " + tr("HINT_MODE_" + mode.to_upper())
+		hint_label.text = tr("HINT_FREE_PC" if is_pc() else "HINT_FREE") + " · " + tr("HINT_MODE_" + mode.to_upper())
 
 
 ## Coloca a câmera (selecionada ou a que grava) exatamente na vista atual.
@@ -2547,8 +2638,8 @@ func _on_viewport_input(event: InputEvent) -> void:
 		elif gesture == "object":
 			_drag_object(last, event.position)
 		elif gesture == "nav":
-			if nav_pan and not view_camera:
-				_pan(event.position - last)   # "Mover a vista" ligado: um dedo desliza a vista
+			if (nav_pan or Input.is_key_pressed(KEY_SHIFT)) and not view_camera:
+				_pan(event.position - last)   # "Mover a vista" ligado (ou Shift no teclado): desliza a vista
 			else:
 				_orbit(event.position - last)
 		elif gesture == "idle" and max_touches == 1:
@@ -2563,9 +2654,8 @@ func _on_viewport_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		if event.button_mask & (MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE):
 			_pilot_sync()
-		if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-			_orbit(event.relative)
-		elif event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
+		# o botão esquerdo já gira (é o "um dedo"); o direito e o do meio deslizam a vista
+		if event.button_mask & (MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE):
 			_pan(event.relative)
 	elif event is InputEventMagnifyGesture:
 		_pilot_sync()
@@ -3313,6 +3403,8 @@ func _export(scope: String, guides: bool) -> void:
 	var message: String = (tr("EXPORT_DONE") % folder) if err == "" else (tr("EXPORT_FAILED") % err)
 	status_label.text = message + gallery
 	_toast(message)
+	if err == "" and is_pc() and not ("--shot" in OS.get_cmdline_user_args() or "--record-test" in OS.get_cmdline_user_args()):
+		OS.shell_open(dir)   # no computador a pasta abre sozinha no fim
 	print("EXPORTADO ", dir, " ", err)
 	export_finished.emit(dir, err)
 	if "--record-test" in OS.get_cmdline_user_args():
@@ -3685,6 +3777,17 @@ func _ux_el(title: String) -> Dictionary:
 	return {}
 
 
+func _ux_key(code: Key, shift := false, ctrl := false) -> bool:
+	var ev := InputEventKey.new()
+	ev.keycode = code
+	ev.pressed = true
+	ev.shift_pressed = shift
+	ev.ctrl_pressed = ctrl
+	var used := _shortcut(ev)
+	_history_commit()
+	return used
+
+
 func _ux_checks() -> void:
 	for i in 4:
 		await get_tree().process_frame
@@ -3700,6 +3803,35 @@ func _ux_checks() -> void:
 		"Auto keyframe vem desligado: mover o cesto em 2 s não cria keyframe")
 	_commit(cesto, {"pos": cesto_pos})
 	_film_seek(0.0)
+	_history_commit()
+	history.reset(Project.data, _history_ctx())
+	# teclado do computador
+	_ux_key(KEY_E)
+	var k_rot: bool = mode == "rotate" and mode_buttons["rotate"].button_pressed
+	_ux_key(KEY_W)
+	_ux(k_rot and mode == "move" and mode_buttons["move"].button_pressed, "teclado: E e W trocam entre girar e mover")
+	_ux_key(KEY_RIGHT)
+	_ux_key(KEY_RIGHT, true)
+	var k_t := _film_t()
+	_ux_key(KEY_HOME)
+	_ux(abs(k_t - 1.1) < 0.001 and _film_t() == 0.0, "teclado: seta anda 0,1 s, com Shift 1 s, e Home volta ao começo")
+	_select(cesto.id)
+	_ux_key(KEY_RIGHT, true)
+	_ux_key(KEY_K)
+	var k_made: bool = Anim.key_at(Project.keys_for(cesto.id), 1.0) >= 0
+	_ux_key(KEY_K, true)
+	_ux_key(KEY_ESCAPE)
+	_ux(k_made and Project.keys_for(cesto.id).is_empty() and selected_id == "", "teclado: K cria o keyframe, Shift+K apaga e Esc tira a seleção")
+	_ux_key(KEY_HOME)
+	var k_n: int = Project.current_take().elements.size()
+	_select(cesto.id)
+	_ux_key(KEY_D, false, true)
+	var k_dup: bool = Project.current_take().elements.size() == k_n + 1
+	_ux_key(KEY_DELETE)
+	_ux_key(KEY_Z, false, true)
+	_ux_key(KEY_Z, false, true)
+	_ux(k_dup and Project.current_take().elements.size() == k_n, "teclado: Ctrl+D duplica, Delete exclui e Ctrl+Z desfaz")
+	_select("")
 	_history_commit()
 	history.reset(Project.data, _history_ctx())
 	auto_key = true   # as provas seguintes usam o Auto keyframe ligado

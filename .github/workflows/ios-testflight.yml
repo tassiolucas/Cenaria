@@ -11,7 +11,7 @@ on:
         default: ""
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**.md", ".github/workflows/tests.yml"]
+    paths-ignore: ["docs/**", "**.md", ".github/workflows/tests.yml", ".github/workflows/windows.yml", "installer/**"]
 
 permissions:
   contents: write
@@ -105,6 +105,8 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -o pipefail
+          sed -i '' "s/const LABEL := \"dev\"/const LABEL := \"iOS build ${{ github.run_number }}\"/" app/scripts/core/build_info.gd
+          grep LABEL app/scripts/core/build_info.gd
           test -n "$APPLE_TEAM_ID" || { echo "segredo APPLE_TEAM_ID ausente" | tee logs/20-export.log; exit 1; }
           sed -i '' "s/TEAM_ID_PLACEHOLDER/$APPLE_TEAM_ID/" app/export_presets.cfg ci/ExportOptions.plist
           sed -i '' "s/^application\/version=\"1\"/application\/version=\"${GITHUB_RUN_NUMBER}\"/" app/export_presets.cfg

@@ -1,0 +1,59 @@
+name: windows
+# Instalador do Cenaria para Windows: exporta pelo Godot no Linux, junta o ffmpeg (para a gravação
+# sair em MP4) e empacota com o NSIS. O instalador fica como artefato do run.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md", ".github/workflows/tests.yml", ".github/workflows/ios-testflight.yml", "native/**"]
+  workflow_dispatch:
+env:
+  GODOT_VERSION: "4.8"
+jobs:
+  instalador:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Godot e modelo de exportação do Windows
+        run: |
+          curl -sL -o godot.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          unzip -q godot.zip && sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          curl -sL -o templates.tpz https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          T=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p $T
+          unzip -q -j templates.tpz "templates/windows_release_x86_64.exe" "templates/windows_debug_x86_64.exe" "templates/version.txt" -d $T
+          rm templates.tpz
+          ls -la $T
+      - name: Número do build
+        run: sed -i "s/const LABEL := \"dev\"/const LABEL := \"Windows build ${{ github.run_number }}\"/" app/scripts/core/build_info.gd && grep LABEL app/scripts/core/build_info.gd
+      - name: Exportar
+        run: |
+          godot --headless --path app --import || true
+          mkdir -p build/windows
+          godot --headless --path app --export-release "Windows Desktop" ../build/windows/Cenaria.exe
+          ls -la build/windows
+          test -s build/windows/Cenaria.exe
+      - name: ffmpeg (versão LGPL, para montar o MP4 das gravações)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          URL=$(curl -s -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest | jq -r '.assets[] | select(.name | test("^ffmpeg-n[0-9.]+-latest-win64-lgpl-[0-9.]+\\.zip$")) | .browser_download_url' | sort | tail -1)
+          echo "ffmpeg: $URL"
+          test -n "$URL"
+          curl -sL -o ffmpeg.zip "$URL"
+          unzip -q ffmpeg.zip -d ffmpeg
+          F=$(ls -d ffmpeg/*/ | head -1)
+          cp $F/bin/ffmpeg.exe build/windows/ffmpeg.exe
+          mkdir -p build/windows/licencas
+          cp $F/LICENSE.txt build/windows/licencas/ffmpeg-LICENSE.txt
+          echo "ffmpeg: $URL (código-fonte em https://ffmpeg.org e https://github.com/BtbN/FFmpeg-Builds)" > build/windows/licencas/ffmpeg-ORIGEM.txt
+          ls -la build/windows
+      - name: Instalador (NSIS)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis > /dev/null
+          makensis -V2 -DVERSION=${{ github.run_number }} -DSRC=$PWD/build/windows -DOUT=$PWD/Cenaria-Setup-${{ github.run_number }}.exe installer/cenaria.nsi
+          ls -la Cenaria-Setup-*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cenaria-windows-${{ github.run_number }}
+          path: Cenaria-Setup-*.exe
+          compression-level: 0

@@ -9,6 +9,7 @@ extends Node
 
 signal progress(frame: int, total: int)
 signal finished(output_path: String, error: String)
+signal encoding   # os quadros acabaram e o ffmpeg está montando o vídeo (só no computador)
 
 const NATIVE_SINGLETON := "CenariaVideo"
 
@@ -81,8 +82,52 @@ func record(viewport: SubViewport, sample_fn: Callable, duration: float, fps: in
 	if native:
 		var err2: String = native.finish()
 		_done(output_path if err2 == "" else "", err2)
-	else:
-		_done(png_dir, "")
+		return
+	var ffmpeg := ffmpeg_path()
+	if ffmpeg == "":
+		_done(png_dir, "")   # sem ffmpeg (desenvolvimento e CI): ficam os quadros
+		return
+	encoding.emit()
+	var job := Thread.new()
+	var result := []
+	job.start(func(): result.append(encode(ffmpeg, png_dir, fps, output_path)))
+	while job.is_alive():
+		await get_tree().process_frame
+	job.wait_to_finish()
+	var enc_err: String = result[0] if not result.is_empty() else "ffmpeg não respondeu"
+	if enc_err == "":
+		for f in DirAccess.get_files_at(png_dir):
+			DirAccess.remove_absolute(png_dir.path_join(f))
+		DirAccess.remove_absolute(png_dir)
+	_done(output_path if enc_err == "" else png_dir, enc_err)
+
+
+## O ffmpeg que acompanha o app no computador: fica ao lado do executável. Para testar, a variável
+## de ambiente CENARIA_FFMPEG aponta para outro. "" quando não há.
+static func ffmpeg_path() -> String:
+	var env := OS.get_environment("CENARIA_FFMPEG")
+	if env != "":
+		return env
+	if not OS.has_feature("pc") or OS.has_feature("editor"):
+		return ""
+	var beside := OS.get_executable_path().get_base_dir().path_join("ffmpeg.exe" if OS.has_feature("windows") else "ffmpeg")
+	return beside if FileAccess.file_exists(beside) else ""
+
+
+## Monta o MP4 a partir dos quadros. Tenta os codificadores H.264 que o ffmpeg tiver e, por último,
+## MPEG-4, que sempre existe. Devolve "" ou o erro.
+static func encode(ffmpeg: String, png_dir: String, fps: int, output_path: String) -> String:
+	var last := ""
+	for codec in [["libx264", "-crf", "18", "-preset", "medium"], ["libopenh264", "-b:v", "8M"], ["h264_mf", "-b:v", "8M"], ["mpeg4", "-q:v", "3"]]:
+		var args := ["-y", "-loglevel", "error", "-framerate", str(fps), "-i", png_dir.path_join("%05d.png"), "-c:v"]
+		args.append_array(codec)
+		args.append_array(["-pix_fmt", "yuv420p", "-movflags", "+faststart", output_path])
+		var out := []
+		var code := OS.execute(ffmpeg, args, out, true)
+		if code == 0 and FileAccess.file_exists(output_path) and FileAccess.get_file_as_bytes(output_path).size() > 1000:
+			return ""
+		last = "%s: %s" % [codec[0], " ".join(PackedStringArray(out)).strip_edges().right(200)]
+	return "ffmpeg: " + last
 
 
 ## Salva quadros soltos nos tempos pedidos, no tamanho do vídeo: os quadros de referência do roteiro.
