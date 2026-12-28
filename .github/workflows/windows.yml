@@ -59,10 +59,11 @@ jobs:
       - name: Conector do Claude Desktop (.mcpb, ao lado do programa)
         run: |
           sed -i "s/\"version\": \"0.1.0\"/\"version\": \"0.1.${{ github.run_number }}\"/" conector/manifest.json
+          cp app/data/claude_tools.json conector/server/tools.json
           npx -y @anthropic-ai/mcpb@2 validate conector/manifest.json
           npx -y @anthropic-ai/mcpb@2 pack conector build/windows/cenaria.mcpb
           unzip -l build/windows/cenaria.mcpb
-          test "$(unzip -l build/windows/cenaria.mcpb | grep -c 'server/index.js')" -eq 1
+          test "$(unzip -l build/windows/cenaria.mcpb | grep -c 'server/\(index.js\|tools.json\)')" -eq 2
       - name: Instalador (NSIS)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq nsis > /dev/null

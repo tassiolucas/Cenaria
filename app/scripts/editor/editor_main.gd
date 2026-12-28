@@ -65,6 +65,10 @@ var load_error := ""
 signal export_finished(dir: String, error: String)
 # conector do Claude Desktop (só no computador, desligado até a pessoa ligar)
 const CONNECTOR_CFG := "user://conector.cfg"
+var inspector_panel: Control
+var middle_row: HBoxContainer
+var chat_panel: ChatPanel
+var chat_button: Button
 var control: ControlServer
 var remote: RemoteControl
 const NOTE_COLOR := Color("#7fd1ff")
@@ -219,6 +223,19 @@ func _ready() -> void:
 		_take_shot.call_deferred(args[shot + 1], args.slice(shot + 2))
 
 
+## Conversa com o Claude: ocupa o lugar do painel de propriedades, para a cena continuar à vista.
+func _toggle_chat() -> void:
+	if chat_panel == null:
+		chat_panel = ChatPanel.new(remote.run)
+		chat_panel.visible = false
+		chat_panel.closed.connect(_toggle_chat)
+		middle_row.add_child(chat_panel)
+	chat_panel.visible = not chat_panel.visible
+	inspector_panel.visible = not chat_panel.visible
+	chat_button.set_pressed_no_signal(chat_panel.visible)
+	_apply_view.call_deferred()
+
+
 ## O arquivo do conector que o instalador põe ao lado do programa.
 static func _connector_file() -> String:
 	return OS.get_executable_path().get_base_dir().path_join("cenaria.mcpb")
@@ -331,7 +348,9 @@ func _build_layout() -> void:
 	root.add_child(middle)
 	middle.add_child(_build_outliner())
 	middle.add_child(_build_viewport())
-	middle.add_child(_build_inspector_panel())
+	inspector_panel = _build_inspector_panel()
+	middle.add_child(inspector_panel)
+	middle_row = middle
 	root.add_child(_build_timeline())
 
 
@@ -417,6 +436,8 @@ func _build_top_bar() -> Control:
 		mode_buttons[m] = b
 		h.add_child(b)
 	h.add_child(_spacer())
+	chat_button = _ibtn("sparkle", "Claude", _toggle_chat, true, Icons.YELLOW)
+	h.add_child(chat_button)
 	h.add_child(_ibtn("script", tr("SCRIPT_BUTTON"), _open_script))
 	view_button = _ibtn("camera", tr("VIEW_CAMERA"), _toggle_view, true)
 	h.add_child(view_button)
@@ -1387,6 +1408,8 @@ func _open_ai() -> void:
 		add_child(ai_panel)
 		ai_panel.model_ready.connect(func(path): ai_panel.hide(); _import_file(path))
 		ai_panel.parts_ready.connect(_add_parts)
+	elif not ai_panel.busy:
+		ai_panel.claude_key_edit.text = Secrets.read("claude_key")
 	# no alto da tela, para o teclado do iPad não cobrir os campos
 	ai_panel.popup(Rect2i(int(size.x * 0.5) - 330, 24, 660, 0))
 	ai_panel.reset_size()
@@ -3516,6 +3539,12 @@ func _take_shot(path: String, extra: Array) -> void:
 		print("TL reordenar: cenas=", n, " a cena nova agora é a nº ", _clips().find(_cur_clip()) + 1, " mesma=", _cur_clip().id == moved_id)
 		_film_seek(_seq_total() * 0.6)
 		print("TL cursor em ", snappedf(_film_t(), 0.01), " de ", _seq_total(), " cena ", sel_clip + 1)
+	if "chatkey" in extra:
+		Secrets.write("claude_key", "")
+		_toggle_chat()
+	var ch := extra.find("chat")
+	if ch >= 0:
+		await _chat_checks(extra[ch + 1])
 	var cl := extra.find("claude")
 	if cl >= 0:
 		_open_ai()
@@ -4256,3 +4285,65 @@ func _ux_checks() -> void:
 	_history_goto(0)
 	_ux(_clips().size() == 1 and Anim.v3(_ux_el("Mesa").pos).distance_to(mesa0) < 0.001, "histórico: voltar ao primeiro passo desfaz tudo")
 	print("UX fim")
+
+
+## Prova do chat contra a API de mentira (tests/fake_claude.py), pela tela: escreve, envia, espera.
+func _chat_checks(base: String) -> void:
+	var ok := func(v: bool, what: String): print("CHAT ok: " if v else "CHAT FALHA: ", what)
+	Secrets.write("claude_key", "chave-ruim")
+	_toggle_chat()
+	var p := chat_panel
+	p.model_select.select(0)
+	p._pick_model(0)
+	p.chat.api_base = base
+	var texts := func() -> String:
+		var out := ""
+		for c in p.log_box.find_children("*", "Label", true, false):
+			out += c.text + "\n"
+		return out
+	ok.call(p.visible and not inspector_panel.visible and p.talk_box.visible, "abre no lugar das propriedades")
+	p.input.text = "boia"
+	p._press_send()
+	await p.chat.ended
+	ok.call(tr("AI_BAD_KEY") in texts.call() and p.input.text == "boia" and p.chat.is_empty(), "chave errada: avisa e devolve o texto")
+	p.key_edit.text = " chave-boa "
+	p._save_key()
+	var before: int = Project.current_take().elements.size()
+	p._press_send()
+	ok.call(p.send_button.text == tr("CHAT_STOP"), "enquanto trabalha, o botão vira Parar")
+	await p.chat.ended
+	var t: String = texts.call()
+	ok.call("Vou olhar a cena." in t and "criei uma boia \"vermelha\"" in t, "mostra o que o Claude disse (depois de esperar a sobrecarga)")
+	ok.call(Project.current_take().elements.size() == before + 1 and Project.current_take().elements[-1].title == "Boia", "o objeto entrou na cena")
+	ok.call("ver projeto · ver imagem" in t and "apagar elemento ✗" in t, "mostra as ações, com a que falhou marcada")
+	ok.call(p.chat.cost() > 0.05 and "US$" in p.status.text, "estima o gasto: " + p.status.text)
+	p.input.text = "mais uma"
+	p._press_send()
+	await p.chat.ended
+	ok.call("Entendi." in texts.call(), "a conversa continua e a API aceita o histórico")
+	p.input.text = "corta"
+	p._press_send()
+	await p.chat.ended
+	ok.call(_clips().size() >= 1 and "não executei" in texts.call() and not "apagar cena" in texts.call(), "resposta cortada não executa ação pela metade")
+	p.input.text = "lento"
+	p._press_send()
+	await get_tree().create_timer(1.0).timeout
+	var t0 := Time.get_ticks_msec()
+	p._press_send()
+	if p.chat.busy:
+		await p.chat.ended
+	ok.call(Time.get_ticks_msec() - t0 < 2000 and tr("CHAT_STOPPED") in texts.call(), "Parar interrompe na hora (%d ms)" % (Time.get_ticks_msec() - t0))
+	p.input.text = "depois de parar"
+	p._press_send()
+	await p.chat.ended
+	ok.call(not p.chat.busy and texts.call().count("Entendi.") == 2, "depois de parar, dá para continuar")
+	p.input.text = "recusa"
+	p._press_send()
+	await p.chat.ended
+	ok.call(tr("CHAT_REFUSED") in texts.call(), "recusa vira aviso")
+	_undo()
+	ok.call(Project.current_take().elements.size() == before, "Desfazer tira o objeto que o Claude criou")
+	_redo()
+	p.input.text = ""
+	Secrets.write("claude_key", "")
+	print("CHAT fim")

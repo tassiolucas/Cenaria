@@ -322,3 +322,19 @@ CONNECTOR_ON,Ligado: o Claude Desktop deste computador pode mexer no projeto. Tu
 CONNECTOR_OFF,Desligado: o Claude Desktop não controla mais o Cenaria.,Off: Claude Desktop no longer controls Cenaria.,Desactivado: Claude Desktop ya no controla Cenaria.
 CONNECTOR_FAIL,Não consegui ligar o conector: %s,Could not turn the connector on: %s,No pude activar el conector: %s
 CONNECTOR_ACT,Claude: %s,Claude: %s,Claude: %s
+CHAT_WELCOME,"Peça o que quiser para a cena. Exemplos: ""olhe a cena e sugira três enquadramentos"", ""crie uma cadeira ao lado da mesa"", ""faça a câmera acompanhar o barco"". Tudo dá para desfazer.","Ask for anything in the scene. Examples: ""look at the scene and suggest three framings"", ""create a chair next to the table"", ""make the camera follow the boat"". Everything can be undone.","Pide lo que quieras para la escena. Ejemplos: ""mira la escena y sugiere tres encuadres"", ""crea una silla junto a la mesa"", ""haz que la cámara siga al barco"". Todo se puede deshacer."
+CHAT_HINT,O que você quer mudar?,What do you want to change?,¿Qué quieres cambiar?
+CHAT_SEND,Enviar,Send,Enviar
+CHAT_STOP,Parar,Stop,Parar
+CHAT_NEW,Nova conversa,New chat,Nueva conversación
+CHAT_WORKING,Trabalhando…,Working…,Trabajando…
+CHAT_COST,≈ US$ %.2f nesta conversa,≈ US$ %.2f in this chat,≈ US$ %.2f en esta conversación
+CHAT_KEY_INTRO,"Para conversar, cole a sua chave da API da Anthropic. Crie em platform.claude.com, em API Keys. O uso é cobrado na sua conta; o plano Max inclui créditos mensais de API, que precisam ser resgatados.","To chat, paste your Anthropic API key. Create one at platform.claude.com, under API Keys. Usage is billed to your account; the Max plan includes monthly API credits, which must be claimed.","Para conversar, pega tu clave de la API de Anthropic. Créala en platform.claude.com, en API Keys. El uso se cobra en tu cuenta; el plan Max incluye créditos mensuales de API, que hay que reclamar."
+CHAT_KEY_SAVE,Guardar chave,Save key,Guardar clave
+CHAT_KEY_CHANGE,Chave,Key,Clave
+CHAT_KEY_SAFE,A chave fica no Keychain deste aparelho.,The key is kept in this device's Keychain.,La clave queda en el Keychain de este dispositivo.
+CHAT_KEY_PLAIN,"A chave fica só neste aparelho, num arquivo sem criptografia. Não compartilhe a pasta do Cenaria.","The key stays on this device only, in an unencrypted file. Do not share the Cenaria folder.","La clave queda solo en este dispositivo, en un archivo sin cifrar. No compartas la carpeta de Cenaria."
+CHAT_REFUSED,O Claude não quis atender este pedido. Reformule ou comece uma nova conversa.,Claude declined this request. Rephrase it or start a new chat.,Claude no quiso atender este pedido. Reformúlalo o empieza una nueva conversación.
+CHAT_CUT,A resposta ficou longa demais e foi cortada. Peça para continuar.,The answer got too long and was cut. Ask it to continue.,La respuesta quedó demasiado larga y se cortó. Pide que continúe.
+CHAT_STOPPED,Interrompido. O que já foi feito continua; Desfazer volta passo a passo.,Stopped. What was done stays; Undo goes back step by step.,Interrumpido. Lo hecho se queda; Deshacer vuelve paso a paso.
+CHAT_TOO_LONG,"Parei depois de muitas ações seguidas. Peça para continuar, se quiser.",I stopped after many actions in a row. Ask to continue if you want.,Me detuve tras muchas acciones seguidas. Pide continuar si quieres.

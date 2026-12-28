@@ -3,6 +3,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Photos/Photos.h>
+#import <Security/Security.h>
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
@@ -38,6 +39,8 @@ void CenariaVideo::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_frame", "rgba", "index"), &CenariaVideo::add_frame);
 	ClassDB::bind_method(D_METHOD("finish"), &CenariaVideo::finish);
 	ClassDB::bind_method(D_METHOD("save_to_gallery", "path"), &CenariaVideo::save_to_gallery);
+	ClassDB::bind_method(D_METHOD("secret_set", "name", "value"), &CenariaVideo::secret_set);
+	ClassDB::bind_method(D_METHOD("secret_get", "name"), &CenariaVideo::secret_get);
 	ADD_SIGNAL(MethodInfo("gallery_saved", PropertyInfo(Variant::STRING, "error")));
 }
 
@@ -191,4 +194,40 @@ String CenariaVideo::save_to_gallery(const String &p_path) {
 													   }];
 											   }];
 	return "pending";
+}
+
+static NSMutableDictionary *secret_query(const String &p_name) {
+	NSMutableDictionary *q = [NSMutableDictionary dictionary];
+	q[(__bridge id)kSecClass] = (__bridge id)kSecClassGenericPassword;
+	q[(__bridge id)kSecAttrService] = @"app.cenaria.segredos";
+	q[(__bridge id)kSecAttrAccount] = to_ns(p_name);
+	return q;
+}
+
+String CenariaVideo::secret_set(const String &p_name, const String &p_value) {
+	NSMutableDictionary *q = secret_query(p_name);
+	OSStatus st = SecItemDelete((__bridge CFDictionaryRef)q);
+	if (st != errSecSuccess && st != errSecItemNotFound) {
+		return "Keychain: " + String::num_int64(st);
+	}
+	if (p_value.is_empty()) {
+		return "";
+	}
+	q[(__bridge id)kSecValueData] = [to_ns(p_value) dataUsingEncoding:NSUTF8StringEncoding];
+	// só com o aparelho desbloqueado, e sem ir para backup nem para outro aparelho
+	q[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly;
+	st = SecItemAdd((__bridge CFDictionaryRef)q, NULL);
+	return st == errSecSuccess ? String("") : "Keychain: " + String::num_int64(st);
+}
+
+String CenariaVideo::secret_get(const String &p_name) {
+	NSMutableDictionary *q = secret_query(p_name);
+	q[(__bridge id)kSecReturnData] = @YES;
+	q[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
+	CFTypeRef found = NULL;
+	if (SecItemCopyMatching((__bridge CFDictionaryRef)q, &found) != errSecSuccess || found == NULL) {
+		return "";
+	}
+	NSData *data = CFBridgingRelease(found);
+	return from_ns([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]);
 }

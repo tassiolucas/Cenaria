@@ -4,6 +4,18 @@ extends SceneTree
 var failures := 0
 
 
+class FakeVault extends Object:
+	var data := {}
+	var broken := false
+	func secret_set(n: String, v: String) -> String:
+		if broken:
+			return "erro"
+		data[n] = v
+		return ""
+	func secret_get(n: String) -> String:
+		return data.get(n, "")
+
+
 func check(cond: bool, label: String) -> void:
 	if cond:
 		print("  ok   ", label)
@@ -377,6 +389,35 @@ func _initialize() -> void:
 	h_b = h_a.duplicate(true)
 	h_b.direction = {"style": "2D"}
 	check(History.describe(h_a, h_b) == ["HIST_DIRECTION", ""], "histórico: regras do filme")
+
+	# chat: o texto da resposta volta para a API sem ser reescrito
+	var answer := '{"id":"m, \\"content\\":[1]","usage":{"content":[0]},"content": [{"type":"tool_use","input":{"cena":1,"t":1.50,"s":"} ] \\\\"}}] ,"stop_reason":"tool_use"}'
+	check(ClaudeChat.raw_value(answer, "content") == '[{"type":"tool_use","input":{"cena":1,"t":1.50,"s":"} ] \\\\"}}]', "conteúdo da resposta é copiado byte a byte")
+	check(ClaudeChat.raw_value(answer, "nada") == "" and ClaudeChat.raw_value('{"content": [1', "content") == "", "resposta incompleta não passa")
+	var img := ClaudeChat._result("a", {"result": {"jpeg_base64": "QUJD", "cena": 1, "t": 0.5, "vista": "camera"}})
+	check(img.content[0].source.data == "QUJD" and not img.has("is_error"), "foto da cena vira imagem no resultado")
+
+	# cofre: a chave sai do arquivo só depois de guardada
+	var real_settings := FileAccess.get_file_as_string(Secrets.SETTINGS) if FileAccess.file_exists(Secrets.SETTINGS) else ""
+	var cf := ConfigFile.new()
+	cf.set_value("ai", "claude_key", "sk-1")
+	cf.set_value("ai", "mode", "claude")
+	cf.save(Secrets.SETTINGS)
+	check(Secrets.read("claude_key") == "sk-1", "sem cofre, lê do arquivo")
+	Secrets.vault = FakeVault.new()
+	Secrets.vault.broken = true
+	check(Secrets.read("claude_key") == "sk-1" and "sk-1" in FileAccess.get_file_as_string(Secrets.SETTINGS), "cofre com erro: a chave continua no arquivo")
+	Secrets.vault.broken = false
+	check(Secrets.read("claude_key") == "sk-1" and not "sk-1" in FileAccess.get_file_as_string(Secrets.SETTINGS), "a chave passa para o cofre e sai do arquivo")
+	check(Secrets.read("claude_key") == "sk-1" and "mode" in FileAccess.get_file_as_string(Secrets.SETTINGS), "depois vem do cofre, e o resto do arquivo fica")
+	Secrets.write("claude_key", "")
+	check(Secrets.read("claude_key") == "", "apagar a chave")
+	Secrets.vault.free()
+	Secrets.vault = null
+	if real_settings == "":
+		DirAccess.remove_absolute(Secrets.SETTINGS)
+	else:
+		FileAccess.open(Secrets.SETTINGS, FileAccess.WRITE).store_string(real_settings)
 
 	print("%d falha(s)" % failures)
 	quit(1 if failures > 0 else 0)

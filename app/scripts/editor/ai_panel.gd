@@ -5,7 +5,7 @@ extends PopupPanel
 ##  - Claude direto: o app fala com a API da Anthropic e o Claude monta o objeto com formas simples.
 ##    Não precisa de servidor; basta a chave da API.
 ##  - Servidor com Blender: o serviço do Cenaria (pasta server/) gera um .glb no Blender.
-## As chaves ficam guardadas só neste aparelho (user://settings.cfg).
+## As chaves ficam só neste aparelho (ver Secrets: no iPad, no Keychain).
 
 signal model_ready(path: String)
 signal parts_ready(title: String, parts: Array, prompt: String)
@@ -150,30 +150,31 @@ func _show_mode() -> void:
 
 
 func _load() -> void:
+	claude_key_edit.text = Secrets.read("claude_key")
+	key_edit.text = Secrets.read("key")
+	token_edit.text = Secrets.read("token")
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS) != OK:
 		return
 	mode_select.select(max(MODES.find(cfg.get_value("ai", "mode", "claude")), 0))
-	claude_key_edit.text = cfg.get_value("ai", "claude_key", "")
 	claude_model_edit.text = cfg.get_value("ai", "claude_model", "")
 	url_edit.text = cfg.get_value("ai", "url", "")
-	key_edit.text = cfg.get_value("ai", "key", "")
-	token_edit.text = cfg.get_value("ai", "token", "")
 	model_edit.text = cfg.get_value("ai", "model", "")
 	provider_select.select(max(PROVIDERS.find(cfg.get_value("ai", "provider", "claude")), 0))
 
 
 func _save() -> void:
 	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS)
 	cfg.set_value("ai", "mode", MODES[mode_select.selected])
-	cfg.set_value("ai", "claude_key", claude_key_edit.text.strip_edges())
 	cfg.set_value("ai", "claude_model", claude_model_edit.text.strip_edges())
 	cfg.set_value("ai", "url", url_edit.text.strip_edges())
-	cfg.set_value("ai", "key", key_edit.text)
-	cfg.set_value("ai", "token", token_edit.text)
 	cfg.set_value("ai", "model", model_edit.text.strip_edges())
 	cfg.set_value("ai", "provider", PROVIDERS[provider_select.selected])
 	cfg.save(SETTINGS)
+	Secrets.write("claude_key", claude_key_edit.text.strip_edges())
+	Secrets.write("key", key_edit.text)
+	Secrets.write("token", token_edit.text)
 
 
 func generate() -> void:
@@ -211,12 +212,12 @@ func _run_claude() -> String:
 	var model := claude_model_edit.text.strip_edges()
 	var body := JSON.stringify({
 		"model": model if model != "" else CLAUDE_MODEL,
-		"max_tokens": 8000,
+		"max_tokens": 32000,   # inclui o raciocínio do modelo, que é sempre ligado
 		"system": SYSTEM_PROMPT,
 		"messages": [{"role": "user", "content": prompt}],
 	})
 	var http := HTTPRequest.new()
-	http.timeout = 180
+	http.timeout = 600
 	add_child(http)
 	var headers := PackedStringArray(["x-api-key: " + claude_key_edit.text.strip_edges(), "anthropic-version: 2023-06-01", "content-type: application/json"])
 	if http.request(api_base + "/v1/messages", headers, HTTPClient.METHOD_POST, body) != OK:

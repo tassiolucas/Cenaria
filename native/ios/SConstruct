@@ -6,7 +6,7 @@ import os
 env = SConscript("godot-cpp/SConstruct")
 env.Append(CPPPATH=["src/"])
 env.Append(CCFLAGS=["-fobjc-arc"])
-env.Append(LINKFLAGS=["-framework", "AVFoundation", "-framework", "CoreMedia", "-framework", "CoreVideo", "-framework", "Photos"])
+env.Append(LINKFLAGS=["-framework", "AVFoundation", "-framework", "CoreMedia", "-framework", "CoreVideo", "-framework", "Photos", "-framework", "Security"])
 
 sources = Glob("src/*.cpp") + Glob("src/*.mm")
 out = "bin/libcenaria_video.{}.{}.a".format(env["platform"], env["target"])

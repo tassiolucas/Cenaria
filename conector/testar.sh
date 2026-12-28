@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"
 D=~/.local/share/godot/app_userdata/Cenaria
 rm -f "$D/conector.json"
-T=$(mktemp -d); cp -r server manifest.json test.mjs "$T"; (cd "$T" && npm init -y > /dev/null && npm i --silent @modelcontextprotocol/sdk > /dev/null)
+T=$(mktemp -d); cp -r server manifest.json test.mjs "$T"; cp ../app/data/claude_tools.json "$T/server/tools.json"; (cd "$T" && npm init -y > /dev/null && npm i --silent @modelcontextprotocol/sdk > /dev/null)
 xvfb-run -a -s "-screen 0 1400x1100x24" "$1" --path ../app --rendering-driver opengl3 --rendering-method gl_compatibility -- --lang pt --conector raffi > "$T/app.log" 2>&1 &
 APP=$!
 trap 'pkill -P $APP 2>/dev/null || true; kill $APP 2>/dev/null || true' EXIT

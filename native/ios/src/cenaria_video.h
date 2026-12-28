@@ -21,6 +21,9 @@ public:
 	String finish();
 	/// Assíncrono no iOS: retorna "pending" e emite gallery_saved(error) quando termina.
 	String save_to_gallery(const String &p_path);
+	/// Segredos no Keychain, só neste aparelho. Texto vazio apaga. Devolve "" ou o erro.
+	String secret_set(const String &p_name, const String &p_value);
+	String secret_get(const String &p_name);
 
 	~CenariaVideo();
 };
