@@ -63,6 +63,10 @@ var project_panel: PopupPanel
 var load_error := ""
 # anotações para a IA, roteiro e exportação
 signal export_finished(dir: String, error: String)
+# conector do Claude Desktop (só no computador, desligado até a pessoa ligar)
+const CONNECTOR_CFG := "user://conector.cfg"
+var control: ControlServer
+var remote: RemoteControl
 const NOTE_COLOR := Color("#7fd1ff")
 const CAPTION_SECONDS := 2.5   # quanto tempo o comentário de um keyframe fica na tela
 const DEPTH_NEAR := 0.5        # metros: daqui para perto, a profundidade é branca
@@ -195,6 +199,17 @@ func _ready() -> void:
 	_rebuild_all()
 	history.reset(Project.data, _history_ctx())
 	_refresh_history_buttons()
+	remote = RemoteControl.new(self)
+	control = ControlServer.new()
+	control.handler = remote.run
+	control.activity.connect(func(cmd): if not cmd.begins_with("ver_"): _toast(tr("CONNECTOR_ACT") % cmd.replace("_", " ")))
+	add_child(control)
+	if "--conector" in args:
+		print("CONECTOR ", control.start())
+	elif is_pc() and not ("--shot" in args or "--record-test" in args):
+		var cfg := ConfigFile.new()
+		if cfg.load(CONNECTOR_CFG) == OK and cfg.get_value("conector", "ligado", false):
+			_set_connector(true, false)
 	if load_error != "":
 		_toast.call_deferred(load_error)
 	if "--record-test" in args:
@@ -202,6 +217,29 @@ func _ready() -> void:
 	var shot := args.find("--shot")
 	if shot >= 0 and shot + 1 < args.size():
 		_take_shot.call_deferred(args[shot + 1], args.slice(shot + 2))
+
+
+## O arquivo do conector que o instalador põe ao lado do programa.
+static func _connector_file() -> String:
+	return OS.get_executable_path().get_base_dir().path_join("cenaria.mcpb")
+
+
+func _set_connector(on: bool, tell := true) -> void:
+	var err := ""
+	if on:
+		err = control.start()
+	else:
+		control.stop()
+	var i := main_menu.get_item_index(9)
+	if i >= 0:
+		main_menu.set_item_checked(i, control.running())
+	var cfg := ConfigFile.new()
+	cfg.set_value("conector", "ligado", control.running())
+	cfg.save(CONNECTOR_CFG)
+	if err != "":
+		_toast(tr("CONNECTOR_FAIL") % err)
+	elif tell:
+		_toast(tr("CONNECTOR_ON" if on else "CONNECTOR_OFF"))
 
 
 ## Ao sair do app (ou perder o foco): salva na hora, sem esperar o temporizador, e esquece
@@ -348,6 +386,10 @@ func _build_top_bar() -> Control:
 	pm.add_item(tr("MENU_HELP"), 5)
 	if is_pc():
 		pm.add_item(tr("MENU_FOLDER"), 8)
+		pm.add_separator()
+		pm.add_check_item(tr("MENU_CONNECTOR"), 9)
+		if FileAccess.file_exists(_connector_file()):
+			pm.add_item(tr("MENU_CONNECTOR_INSTALL"), 10)
 	pm.add_separator()
 	pm.add_item("Cenaria · " + BuildInfo.LABEL, 99)
 	pm.set_item_disabled(pm.get_item_index(99), true)
@@ -1031,6 +1073,13 @@ func _on_main_menu(id: int) -> void:
 			return
 		8:
 			OS.shell_open(OS.get_user_data_dir())
+			return
+		9:
+			_set_connector(not control.running())
+			return
+		10:
+			_set_connector(true)
+			OS.shell_open(_connector_file())
 			return
 		4:
 			pip_enabled = not pip_enabled

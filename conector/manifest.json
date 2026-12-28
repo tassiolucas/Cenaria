@@ -1,0 +1,17 @@
+{
+  "manifest_version": "0.3",
+  "name": "cenaria",
+  "display_name": "Cenaria",
+  "version": "0.1.0",
+  "description": "Monte e dirija cenas 3D no Cenaria conversando com o Claude.",
+  "long_description": "Liga o Claude Desktop ao Cenaria aberto no mesmo computador: criar objetos, posicionar câmeras, animar, comentar keyframes, ver a cena e ler o roteiro de direção. Antes de usar, abra o Cenaria e marque no menu \"Deixar o Claude Desktop controlar\".",
+  "author": { "name": "Tássio" },
+  "repository": { "type": "git", "url": "https://github.com/tassiolucas/Cenaria.git" },
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": { "command": "node", "args": ["${__dirname}/server/index.js"], "env": {} }
+  },
+  "tools_generated": true,
+  "compatibility": { "platforms": ["win32", "darwin"], "runtimes": { "node": ">=18.0.0" } }
+}

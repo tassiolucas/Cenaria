@@ -11,7 +11,7 @@ on:
         default: ""
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**.md", ".github/workflows/tests.yml", ".github/workflows/windows.yml", "installer/**"]
+    paths-ignore: ["docs/**", "**.md", ".github/workflows/tests.yml", ".github/workflows/windows.yml", "installer/**", "conector/**"]
 
 permissions:
   contents: write
