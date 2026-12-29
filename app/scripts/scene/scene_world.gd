@@ -131,6 +131,7 @@ func build(take: Dictionary) -> void:
 		_look_sky = sky   # numa passada de guia o fundo continua preto; o céu volta no fim
 	for el in take.get("elements", []):
 		_create(el)
+	set_hidden(hidden_ids)
 	if look != "beauty":
 		_apply_look()
 
@@ -358,6 +359,17 @@ func apply_time(take: Dictionary, t: float) -> void:
 		apply_values(el, Anim.sample(el, tracks.get(el.id, []), t))
 
 
+## Elementos escondidos na cena aberta: não aparecem na vista, na gravação nem nos guias, não fazem
+## sombra, e uma luz escondida fica apagada. Vale também para o próximo build().
+var hidden_ids: Array = []
+
+func set_hidden(ids: Array) -> void:
+	hidden_ids = ids
+	for id in nodes:
+		if not cams.has(id):
+			nodes[id].visible = not ids.has(id)
+
+
 ## Mostra ou esconde os auxiliares. A caixa de seleção pode ficar à parte: de dentro da câmera
 ## os auxiliares somem, mas a caixa do objeto selecionado continua para dar para mexer nele.
 func set_gizmos_visible(v: bool, selection := v) -> void:
@@ -492,7 +504,7 @@ func pick(origin: Vector3, dir: Vector3, include_gizmos: bool, skip_id := "") ->
 		var n: Node3D = nodes[id]
 		if id == skip_id or (not include_gizmos and (cams.has(id) or n.has_node("Light"))):
 			continue
-		if n.get_meta("locked", false):
+		if n.get_meta("locked", false) or hidden_ids.has(id):
 			continue
 		var hit = world_aabb(n).intersects_ray(origin, dir)
 		if hit != null:

@@ -24,13 +24,13 @@ jobs:
           grep "UX " gestos.log
           if grep -q "UX FALHA" gestos.log; then exit 1; fi
           grep -q "UX fim" gestos.log
-          test "$(grep -c 'UX ok' gestos.log)" -ge 57
+          test "$(grep -c 'UX ok' gestos.log)" -ge 60
       - name: Prova do conector do Claude Desktop (cliente oficial do MCP contra o app aberto)
         run: |
           set -o pipefail
           ./conector/testar.sh "$(which godot)" | tee conector.log
           grep -q "CONECTOR fim" conector.log
-          test "$(grep -c 'CONECTOR ok' conector.log)" -ge 18
+          test "$(grep -c 'CONECTOR ok' conector.log)" -ge 19
       - name: Prova do chat com o Claude (pela tela, contra uma API de mentira)
         run: |
           app/tests/chat.sh "$(which godot)" chat.png | tee chat.log | grep "CHAT\|API FALHA"
@@ -71,7 +71,7 @@ jobs:
           grep "PACOTE " pacote2.log
           if grep -q "PACOTE FALHA" pacote2.log; then exit 1; fi
           grep -q "PACOTE fim" pacote2.log
-          test "$(grep -c 'PACOTE ok' pacote2.log)" -ge 5
+          test "$(grep -c 'PACOTE ok' pacote2.log)" -ge 6
       - uses: actions/upload-artifact@v4
         with:
           name: pacote-para-ia

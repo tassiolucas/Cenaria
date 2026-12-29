@@ -468,7 +468,7 @@ func _build_top_bar() -> Control:
 
 func _build_outliner() -> Control:
 	var p := PanelContainer.new()
-	p.custom_minimum_size = Vector2(250, 0)
+	p.custom_minimum_size = Vector2(274, 0)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	p.add_child(v)
@@ -506,6 +506,7 @@ func _build_outliner() -> Control:
 	outliner.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	outliner.picked.connect(_select)
 	outliner.lock_pressed.connect(_toggle_lock)
+	outliner.eye_pressed.connect(_toggle_hidden)
 	outliner.double_tapped.connect(func(id): _select(id); _frame(id))
 	v.add_child(outliner)
 	var row := HBoxContainer.new()
@@ -1016,6 +1017,10 @@ func _shortcut(event: InputEventKey) -> bool:
 				_add_key()
 		KEY_N:
 			_open_notes()
+		KEY_H:
+			if selected_id == "":
+				return false
+			_toggle_hidden(selected_id)
 		KEY_UP, KEY_COMMA:
 			_jump_key(-1)
 		KEY_DOWN, KEY_PERIOD:
@@ -1257,6 +1262,7 @@ func _refresh_outliner() -> void:
 			"id": el.id, "title": el.get("title", "?"),
 			"icon": Icons.tex(KIND_ICON.get(el.kind, "box"), Icons.RED if recording_cam else Icons.DEFAULT_COLOR, animated),
 			"locked": el.get("locked", false), "can_lock": el.kind in ["object", "character"],
+			"can_hide": el.kind != "camera", "hidden": _is_hidden(el.id),
 		})
 	outliner.set_rows(rows, selected_id)
 
@@ -1289,6 +1295,46 @@ func _toggle_lock(id: String) -> void:
 	if id == selected_id:
 		_refresh_inspector()
 	_changed()
+
+
+## Escondidos na cena aberta. Fica na cena da linha do filme (não no elemento), porque duas cenas
+## cortadas dividem os mesmos elementos.
+func _hidden() -> Array:
+	return _cur_clip().get("hidden", []) if sel_clip >= 0 and sel_clip < _clips().size() else []
+
+
+func _is_hidden(id: String) -> bool:
+	return _hidden().has(id)
+
+
+## Esconde ou mostra um elemento só nesta cena. A animação, os comentários e a ficha continuam guardados.
+func _toggle_hidden(id: String) -> void:
+	var el := Project.find_element(id)
+	if el.is_empty() or el.kind == "camera":
+		return
+	var list: Array = _hidden().duplicate()
+	var hide_it := not list.has(id)
+	if hide_it:
+		list.append(id)
+	else:
+		list.erase(id)
+	if list.is_empty():
+		_cur_clip().erase("hidden")
+	else:
+		_cur_clip().hidden = list
+	_apply_time()
+	_refresh_outliner()
+	if id == selected_id:
+		_refresh_inspector()
+	_changed()
+	_toast(tr("HIDDEN_NOW" if hide_it else "SHOWN_NOW") % [el.get("title", ""), sel_clip + 1])
+
+
+## A cena nova começa com os mesmos escondidos da cena de onde saiu.
+static func _with_hidden(clip: Dictionary, from: Dictionary) -> Dictionary:
+	if from.has("hidden"):
+		clip.hidden = from.hidden.duplicate()
+	return clip
 
 
 ## Leva a vista livre até o elemento (ou até a cena toda, sem seleção). Não mexe no filme.
@@ -1504,6 +1550,12 @@ func _refresh_inspector() -> void:
 		lock.button_pressed = el.get("locked", false)
 		lock.toggled.connect(func(on): el.locked = on; world.nodes[el.id].set_meta("locked", on); _refresh_outliner(); _changed())
 		inspector.add_child(lock)
+	if el.kind != "camera":
+		var hide_check := CheckButton.new()
+		hide_check.text = tr("HIDDEN_HERE")
+		hide_check.button_pressed = _is_hidden(el.id)
+		hide_check.toggled.connect(func(_on): _toggle_hidden.call_deferred(el.id))
+		inspector.add_child(hide_check)
 	if el.kind != "camera" and not el.get("shape", "") in ["parts", "glb"]:
 		_section(tr("COLOR"))
 		var cp := ColorPickerButton.new()
@@ -1792,8 +1844,12 @@ func _seq_locate(t: float) -> Array:
 
 ## Abre a cena i no editor (troca o cenário se ela é de outro take).
 func _enter_clip(i: int) -> void:
+	var was_hidden := _hidden()
 	sel_clip = i
 	var c: Dictionary = _clips()[i]
+	if c.takeId == Project.current_take_id and _hidden() != was_hidden:
+		_refresh_outliner()
+		_refresh_inspector()
 	if c.takeId != Project.current_take_id:
 		Project.select_take(c.takeId)
 		world.build(Project.current_take())
@@ -1830,6 +1886,7 @@ func _seq_apply(t: float) -> void:
 		world.cams[cam.id].current = true
 	sel_clip = loc[0]
 	time = loc[1]
+	world.set_hidden(_hidden())
 	world.apply_time(Project.current_take(), time)
 
 
@@ -1856,7 +1913,7 @@ func _scene_add(where: String) -> void:
 	var i := sel_clip if where == "before" else sel_clip + 1
 	if where == "empty":
 		i = _clips().size()
-	_clips().insert(i, {"id": Project.uid(), "takeId": take.id, "in": 0.0, "out": float(take.duration)})
+	_clips().insert(i, _with_hidden({"id": Project.uid(), "takeId": take.id, "in": 0.0, "out": float(take.duration)}, c))
 	Project.select_take(take.id)
 	sel_clip = i
 	time = 0.0
@@ -1867,7 +1924,7 @@ func _scene_add(where: String) -> void:
 func _scene_duplicate() -> void:
 	var c := _cur_clip()
 	var take := Project.duplicate_take(c.takeId)
-	_clips().insert(sel_clip + 1, {"id": Project.uid(), "takeId": take.id, "in": c["in"], "out": c.out})
+	_clips().insert(sel_clip + 1, _with_hidden({"id": Project.uid(), "takeId": take.id, "in": c["in"], "out": c.out}, c))
 	sel_clip += 1
 	time = float(c["in"])
 	_film_changed()
@@ -1895,7 +1952,7 @@ func _seq_split() -> void:
 		_toast(tr("SEQ_SPLIT_HINT"))
 		return
 	var cut := snappedf(time, 0.01)
-	_clips().insert(sel_clip + 1, {"id": Project.uid(), "takeId": c.takeId, "in": cut, "out": c.out})
+	_clips().insert(sel_clip + 1, _with_hidden({"id": Project.uid(), "takeId": c.takeId, "in": cut, "out": c.out}, c))
 	c.out = cut
 	sel_clip += 1
 	time = cut
@@ -2463,6 +2520,7 @@ func _scrub(t: float) -> void:
 
 
 func _apply_time() -> void:
+	world.set_hidden(_hidden())
 	world.apply_time(Project.current_take(), time)
 	world.show_selection(selected_id)
 	_refresh_caption()
@@ -2897,7 +2955,7 @@ func _draw_overlay() -> void:
 	for el in Project.current_take().elements:
 		var keys := Project.keys_for(el.id)
 		var is_target: bool = el.id == target.get("id", "")
-		if keys.size() < 2 or el.id == through or not (is_target or (el.kind == "camera" and not view_camera)):
+		if keys.size() < 2 or el.id == through or (_is_hidden(el.id) and not is_target) or not (is_target or (el.kind == "camera" and not view_camera)):
 			continue
 		var col := Color(1, 0.82, 0.4, 0.9) if is_target else Color(0.3, 0.62, 0.88, 0.8)
 		var pts := PackedVector2Array()
@@ -3187,7 +3245,7 @@ func _refresh_caption() -> void:
 		for trk in take.get("tracks", []):
 			for k in trk.get("keys", []):
 				var kt := float(k.t)
-				if Direction.note_of(k) != "" and kt <= time + Anim.SAME_TIME and time < kt + CAPTION_SECONDS:
+				if Direction.note_of(k) != "" and not _is_hidden(trk.elementId) and kt <= time + Anim.SAME_TIME and time < kt + CAPTION_SECONDS:
 					found.append([kt, "%s: %s" % [titles.get(trk.elementId, ""), Direction.note_of(k)]])
 		found.sort_custom(func(a, b): return a[0] < b[0])
 	var lines := PackedStringArray()
@@ -3217,7 +3275,7 @@ func _script_model() -> Dictionary:
 		for trk in take.get("tracks", []):
 			for k in trk.get("keys", []):
 				var kt := float(k.t)
-				if Direction.note_of(k) != "" and kt >= t_in - 0.011 and kt <= t_out + 0.011:
+				if Direction.note_of(k) != "" and not c.get("hidden", []).has(trk.elementId) and kt >= t_in - 0.011 and kt <= t_out + 0.011:
 					notes.append({"t": acc + clamp(kt, t_in, t_out) - t_in, "who": titles.get(trk.elementId, ""), "note": Direction.note_of(k)})
 		acc += t_out - t_in
 	notes.sort_custom(func(a, b): return a.t < b.t)
@@ -3404,6 +3462,7 @@ func _export(scope: String, guides: bool) -> void:
 		var from: float = float(clip["in"])
 		world.cams[cam_el.id].current = true
 		world.set_gizmos_visible(false)
+		world.set_hidden(_hidden())
 		sample_fn = func(t): world.apply_time(take, from + t)
 		duration = _clip_len(clip)
 	doc.files = [{"file": base + ".mp4", "what": "video"}, {"file": "direcao.json", "what": "data"}, {"file": "camera.txt", "what": "camera"}]
@@ -3539,6 +3598,10 @@ func _take_shot(path: String, extra: Array) -> void:
 		print("TL reordenar: cenas=", n, " a cena nova agora é a nº ", _clips().find(_cur_clip()) + 1, " mesma=", _cur_clip().id == moved_id)
 		_film_seek(_seq_total() * 0.6)
 		print("TL cursor em ", snappedf(_film_t(), 0.01), " de ", _seq_total(), " cena ", sel_clip + 1)
+	if "hidden" in extra:
+		_toggle_hidden(_ux_el("Raffi").id)
+		_toggle_hidden(_ux_el("Caranguejo 1").id)
+		_select(_ux_el("Mesa").id)
 	if "chatkey" in extra:
 		Secrets.write("claude_key", "")
 		_toggle_chat()
@@ -3601,6 +3664,7 @@ func _take_shot(path: String, extra: Array) -> void:
 		for i in 3:
 			await get_tree().process_frame
 		_scene_add("after")
+		_toggle_hidden(_ux_el("Barco").id)
 		export_height = 180
 		await _export("film", true)
 		_package2_checks(last_export_dir)
@@ -3814,6 +3878,25 @@ func _package2_checks(dir: String) -> void:
 				lit += 1
 	var n: int = (depth.get_height() / 2) * (depth.get_width() / 2)
 	_pk(gray >= n * 0.99 and lit > n * 0.1, "duas cenas: a profundidade da segunda cena é toda cinza e tem o que mostrar")
+	# o Barco foi escondido só na segunda cena
+	var boat_color := Color.BLACK
+	for c in doc.cast:
+		if c.title == "Barco":
+			boat_color = Color(String(c.mask_color))
+	var boat_px := []
+	for f in ["00200", "00300"]:
+		var im := Image.load_from_file(dir.path_join("mascaras_frames/%s.png" % f))
+		var n_px := 0
+		for y in im.get_height():
+			for x in im.get_width():
+				var q := im.get_pixel(x, y)
+				if abs(q.r - boat_color.r) + abs(q.g - boat_color.g) + abs(q.b - boat_color.b) < 0.05:
+					n_px += 1
+		boat_px.append(n_px)
+	var in_doc := []
+	for sc in doc.scenes:
+		in_doc.append(sc.elements.any(func(e): return e.title == "Barco"))
+	_pk(boat_px[0] > 20 and boat_px[1] == 0 and in_doc == [true, false], "escondido na segunda cena: some da gravação e do roteiro só ali (%s px)" % [boat_px])
 	_pk(world.look == "beauty" and _clips().size() == 2, "duas cenas: depois de exportar, a cena volta ao normal")
 	print("PACOTE fim")
 
@@ -4086,11 +4169,37 @@ func _ux_checks() -> void:
 	_ux_touch(li, 0, Vector2(60, row_y), true)
 	_ux_touch(li, 0, Vector2(60, row_y), false)
 	_ux(selected_id == _ux_el("Mesa").id, "lista: toque na linha seleciona")
-	_ux_touch(li, 0, Vector2(outliner.size.x - 20, row_y), true)
-	_ux_touch(li, 0, Vector2(outliner.size.x - 20, row_y), false)
+	_ux_touch(li, 0, Vector2(outliner.size.x - 66, row_y), true)
+	_ux_touch(li, 0, Vector2(outliner.size.x - 66, row_y), false)
 	_ux(_ux_el("Mesa").get("locked", false), "lista: o cadeado da linha selecionada trava o elemento")
-	_ux_touch(li, 0, Vector2(outliner.size.x - 20, row_y), true)
-	_ux_touch(li, 0, Vector2(outliner.size.x - 20, row_y), false)
+	_ux_touch(li, 0, Vector2(outliner.size.x - 66, row_y), true)
+	_ux_touch(li, 0, Vector2(outliner.size.x - 66, row_y), false)
+	# olho: esconder e mostrar, por cena
+	var eye_id: String = _ux_el("Mesa").id
+	_history_commit()
+	var eye_n := _clips().size()
+	var eye_i := sel_clip
+	var eye_at := Vector2(outliner.size.x - 20, row_y)
+	_ux_touch(li, 0, eye_at, true)
+	_ux_touch(li, 0, eye_at, false)
+	var origin: Vector3 = SceneWorld.world_aabb(world.nodes[eye_id]).get_center() + Vector3(0, 3, 0)
+	_ux(_is_hidden(eye_id) and not world.nodes[eye_id].is_visible_in_tree() and world.pick(origin, Vector3.DOWN, false) != eye_id, "lista: um toque no olho esconde, e o toque na cena não pega o escondido")
+	_history_commit()
+	_scrub((float(_cur_clip()["in"]) + float(_cur_clip().out)) * 0.5)
+	_seq_split()
+	_history_commit()
+	_toggle_hidden(eye_id)
+	_history_commit()
+	var here: bool = world.nodes[eye_id].visible
+	_enter_clip(eye_i)
+	_scrub(float(_cur_clip()["in"]))
+	var there: bool = world.nodes[eye_id].visible
+	_ux(_clips().size() == eye_n + 1 and here and not there, "esconder vale por cena, mesmo quando as duas saíram de um corte")
+	_undo()
+	_undo()
+	_undo()
+	_ux(_clips().size() == eye_n and not _is_hidden(eye_id) and world.nodes[eye_id].visible, "Desfazer mostra de novo o que foi escondido")
+	_select(eye_id)
 	var pivot0 := orbit.pivot
 	row_y = ElementList.ROW_H * 7.5
 	for i in 2:

@@ -19,6 +19,8 @@ const UNIT_BOX := AABB(Vector3(-0.5, 0, -0.5), Vector3(1, 1, 1))
 ## project: dados do projeto. scenes: [{clip, take, start, boxes: {id do elemento: AABB local}}],
 ## na ordem do filme. video: {file, fps, frames, width, height, aspect}.
 static func build(project: Dictionary, scenes: Array, video: Dictionary) -> Dictionary:
+	# o que está escondido numa cena não existe para a IA naquela cena
+	scenes = scenes.map(func(sc): return sc.merged({"take": visible_take(sc.take, sc.clip)}, true))
 	var fps: int = max(int(video.get("fps", 30)), 1)
 	var width: int = int(video.get("width", 1920))
 	var height: int = max(int(video.get("height", 1080)), 1)
@@ -58,6 +60,16 @@ static func build(project: Dictionary, scenes: Array, video: Dictionary) -> Dict
 				never.append(n)
 	doc.never_all = never
 	return doc
+
+
+## O take sem os elementos escondidos nesta cena (clip.hidden). Não altera o original.
+static func visible_take(take: Dictionary, clip: Dictionary) -> Dictionary:
+	var hidden: Array = clip.get("hidden", [])
+	if hidden.is_empty():
+		return take
+	var out := take.duplicate()
+	out.elements = take.get("elements", []).filter(func(e): return e.get("kind", "") == "camera" or not hidden.has(e.id))
+	return out
 
 
 ## Texto livre em lista: um item por linha ou separado por ponto e vírgula.

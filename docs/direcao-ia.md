@@ -118,3 +118,10 @@ na convenção OpenCV (x direita, y baixo, z frente). `fx` e `fy` estão em fra�
 - O movimento é rígido: o app sabe que o peixe subiu 1,2 m, não que ele arqueou o corpo. Isso vai no comentário.
 - Elementos com o mesmo título viram um item só no elenco. Dê nomes diferentes.
 - O texto do roteiro sai no idioma do app. Os modelos de vídeo costumam seguir melhor prompts em inglês: peça à IA que escreve os prompts finais para traduzir.
+
+## Esconder um elemento numa cena
+
+O olho na lista (tecla H no computador) esconde o elemento só na cena aberta. Fica em `clip.hidden`
+(lista de ids na cena da linha do filme, porque cenas cortadas dividem o mesmo take). O escondido some da
+vista, da gravação, da profundidade, das máscaras e do roteiro daquela cena; animação, comentários e ficha
+continuam guardados. Cena nova, duplicada ou cortada herda os escondidos da cena de origem. Câmeras não se escondem.

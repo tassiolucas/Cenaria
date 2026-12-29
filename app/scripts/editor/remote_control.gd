@@ -149,6 +149,8 @@ func _project() -> Dictionary:
 			if el.kind == "camera":
 				e.lens = el.get("props", {}).get("lens", 35.0)
 				e.records = el.id == Direction.active_camera(take).get("id", "")
+			if c.get("hidden", []).has(el.id):
+				e.hidden = true
 			var sheet: Dictionary = ed._sheet(el.id)
 			if not sheet.is_empty():
 				e.sheet = sheet
@@ -188,7 +190,7 @@ func _image(args: Dictionary) -> Dictionary:
 			var first := true
 			for el in Project.current_take().elements:
 				var b := SceneWorld.world_aabb(ed.world.nodes[el.id])
-				if el.get("locked", false) or max(b.size.x, b.size.z) > 60.0:
+				if el.get("locked", false) or ed._is_hidden(el.id) or max(b.size.x, b.size.z) > 60.0:
 					continue
 				box = b if first else box.merge(b)
 				first = false
@@ -309,6 +311,8 @@ func _edit(args: Dictionary) -> Dictionary:
 	var el := _find(args)
 	if el.is_empty():
 		return err("não achei esse id nesta cena")
+	if args.get("hidden") == true and el.kind == "camera":
+		return err("câmera não se esconde")
 	var v := _values(args, Anim.sample(el, [], 0.0), el.kind == "camera")
 	if v.has("error"):
 		return v
@@ -326,6 +330,8 @@ func _edit(args: Dictionary) -> Dictionary:
 		el.title = text(args.title).left(60)
 	if args.get("color") != null:
 		el.color = _color(args)
+	if args.get("hidden") is bool and el.kind != "camera" and args.hidden != ed._is_hidden(el.id):
+		ed._toggle_hidden(el.id)
 	if args.get("records") == true and el.kind == "camera":
 		Project.current_take().activeCameraId = el.id
 	return {"result": "Pronto."}

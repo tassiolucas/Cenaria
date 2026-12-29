@@ -390,6 +390,14 @@ func _initialize() -> void:
 	h_b.direction = {"style": "2D"}
 	check(History.describe(h_a, h_b) == ["HIST_DIRECTION", ""], "histórico: regras do filme")
 
+	# escondido na cena
+	var v_take := {"elements": [{"id": "a", "kind": "object"}, {"id": "c", "kind": "camera"}]}
+	check(Direction.visible_take(v_take, {"hidden": ["a", "c"]}).elements.size() == 1 and v_take.elements.size() == 2, "escondido sai do roteiro sem mexer no take, e câmera fica")
+	var e_a := {"id": "p", "sequence": {"clips": [{"id": "1", "takeId": "t"}]}, "scenes": [{"takes": [{"id": "t", "elements": [{"id": "a", "title": "Raffi"}], "tracks": []}]}]}
+	var e_b: Dictionary = e_a.duplicate(true)
+	e_b.sequence.clips[0].hidden = ["a"]
+	check(History.describe(e_a, e_b) == ["HIST_HIDE", "Raffi"] and History.describe(e_b, e_a) == ["HIST_SHOW", "Raffi"], "histórico: escondeu e mostrou")
+
 	# chat: o texto da resposta volta para a API sem ser reescrito
 	var answer := '{"id":"m, \\"content\\":[1]","usage":{"content":[0]},"content": [{"type":"tool_use","input":{"cena":1,"t":1.50,"s":"} ] \\\\"}}] ,"stop_reason":"tool_use"}'
 	check(ClaudeChat.raw_value(answer, "content") == '[{"type":"tool_use","input":{"cena":1,"t":1.50,"s":"} ] \\\\"}}]', "conteúdo da resposta é copiado byte a byte")

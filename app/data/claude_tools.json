@@ -286,7 +286,7 @@
   {
    "name": "editar_elemento",
    "title": "Editar elemento",
-   "description": "Muda nome, cor, posição, rotação, tamanho ou lente de um elemento parado. Se ele já tem keyframes, use animar_elemento para o movimento.",
+   "description": "Muda nome, cor, posição, rotação, tamanho ou lente de um elemento parado. Se ele já tem keyframes, use animar_elemento para o movimento. Para tirar alguém de uma cena sem apagar, use hidden.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -351,6 +351,10 @@
      },
      "records": {
       "type": "boolean"
+     },
+     "hidden": {
+      "type": "boolean",
+      "description": "true esconde o elemento só nesta cena (some da gravação e do roteiro, sem perder a animação); false mostra de novo"
      }
     },
     "required": [

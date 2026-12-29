@@ -96,6 +96,13 @@ static func describe(a: Dictionary, b: Dictionary) -> Array:
 			return ["HIST_SCENE_ORDER", ""]
 	for i in ca.size():
 		if ca[i] != cb[i]:
+			if _without(ca[i], ["hidden"]) == _without(cb[i], ["hidden"]):
+				var ha: Array = ca[i].get("hidden", [])
+				var hb: Array = cb[i].get("hidden", [])
+				var els := _by(tb.get(cb[i].get("takeId", ""), {}).get("elements", []), "id")
+				for eid in hb + ha:
+					if ha.has(eid) != hb.has(eid):
+						return ["HIST_HIDE" if hb.has(eid) else "HIST_SHOW", String(els.get(eid, {}).get("title", ""))]
 			return ["HIST_SCENE_NOTE" if _without(ca[i], ["note"]) == _without(cb[i], ["note"]) else "HIST_SCENE_TRIM", ""]
 	for id in tb:
 		if not ta.has(id):

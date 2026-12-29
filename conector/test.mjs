@@ -39,6 +39,12 @@ r = await tool("descrever_elemento", { id: buoy, desc: "boia de sinalização", 
 r = await tool("ver_roteiro");
 ok(r.text.includes("boia de sinalização") && r.text.includes("luz piscando") && r.text.includes("a boia sobe com a onda"), "roteiro traz a ficha e o comentário novos");
 
+r = await tool("editar_elemento", { id: buoy, hidden: true });
+p = await project();
+const gone = !(await tool("ver_roteiro")).text.includes("a boia sobe com a onda");
+await tool("editar_elemento", { id: buoy, hidden: false });
+ok(!r.err && find(p, 0, "Boia").hidden === true && gone && !find(await project(), 0, "Boia").hidden, "esconde da cena e do roteiro, e mostra de novo");
+
 r = await tool("criar_elemento", { kind: "camera", title: "Câmera B", pos: [6, 2, 2], look_at: [2, 0.5, -6], lens: 50, records: true });
 const camB = JSON.parse(r.text).id;
 const a = await tool("ver_imagem", { t: 2 });

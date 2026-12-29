@@ -41,6 +41,8 @@ const SHAPES := {
 	"history": '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5" S/><path d="M3.5 3.5v5h5" S/><path d="M12 7.5V12l3.5 2" S/>',
 	"lock": '<rect x="5" y="11" width="14" height="10" rx="2" fill="{c}"/><path d="M8 11V8a4 4 0 0 1 8 0v3" S/>',
 	"unlock": '<rect x="5" y="11" width="14" height="10" rx="2" S/><path d="M8 11V8a4 4 0 0 1 7.6-1.7" S/>',
+	"eye": '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" S/><circle cx="12" cy="12" r="3" fill="{c}"/>',
+	"eye_off": '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" S/><path d="M4 20.5L20 3.5" S/>',
 	"target": '<circle cx="12" cy="12" r="3" S/><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" S/>',
 	"note": '<path d="M4 5h16v11h-9l-5 4v-4H4z" S/><path d="M8 9h8M8 12.5h5" S/>',
 	"script": '<path d="M6 3h9l4 4v14H6z" S/><path d="M9 10h7M9 14h7M9 18h4" S/>',

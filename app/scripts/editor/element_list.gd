@@ -1,18 +1,20 @@
 class_name ElementList
 extends Control
 ## Lista dos elementos da cena, feita para o dedo: rola arrastando (com inércia), linhas altas,
-## cadeado por linha e toque duplo para levar a vista até o elemento.
+## olho e cadeado por linha e toque duplo para levar a vista até o elemento.
 ## Só desenha e avisa por sinais; quem decide o que fazer é o editor.
 
 signal picked(id: String)
 signal lock_pressed(id: String)
+signal eye_pressed(id: String)
 signal double_tapped(id: String)
 
 const ROW_H := 46.0
-const LOCK_W := 46.0
+const EYE_W := 46.0        # olho: esconde o elemento nesta cena
+const LOCK_W := 40.0       # cadeado, à esquerda do olho
 const ACCENT := Color("#e07a5f")
 
-var rows: Array = []      # {id, title, icon: Texture2D, locked: bool, can_lock: bool}
+var rows: Array = []      # {id, title, icon: Texture2D, locked: bool, can_lock: bool, can_hide: bool, hidden: bool}
 var selected_id := ""
 var scroll := 0.0
 
@@ -107,7 +109,11 @@ func _tap(pos: Vector2) -> void:
 	if i < 0:
 		return
 	var row: Dictionary = rows[i]
-	if pos.x >= size.x - LOCK_W and _shows_lock(row):
+	if pos.x >= size.x - EYE_W:
+		if row.get("can_hide", false):
+			eye_pressed.emit(row.id)
+			return
+	elif pos.x >= size.x - EYE_W - LOCK_W and _shows_lock(row):
 		lock_pressed.emit(row.id)
 		return
 	var now := Time.get_ticks_msec()
@@ -144,17 +150,22 @@ func _draw() -> void:
 			draw_style_box(sb, Rect2(4, y + 2, size.x - 8, ROW_H - 4))
 		else:
 			draw_line(Vector2(10, y + ROW_H - 0.5), Vector2(size.x - 10, y + ROW_H - 0.5), Color(1, 1, 1, 0.06), 1.0)
+		var hidden: bool = row.get("hidden", false)
+		var fade := 0.4 if hidden else 1.0
 		var icon: Texture2D = row.get("icon")
 		if icon != null:
-			draw_texture_rect(icon, Rect2(12, y + (ROW_H - 24.0) * 0.5, 24, 24), false)
+			draw_texture_rect(icon, Rect2(12, y + (ROW_H - 24.0) * 0.5, 24, 24), false, Color(1, 1, 1, fade))
 		var lock := _shows_lock(row)
-		var text_w := size.x - 48.0 - (LOCK_W if lock else 10.0)
+		var text_w := size.x - 46.0 - EYE_W - (LOCK_W if lock else 0.0)
 		draw_string(font, Vector2(46, y + ROW_H * 0.5 + 6.5), String(row.get("title", "")), HORIZONTAL_ALIGNMENT_LEFT, text_w, 18,
-			Color.WHITE if sel else Color("#d7dbe0", 0.9))
+			Color(Color.WHITE if sel else Color("#d7dbe0", 0.9), fade))
+		if row.get("can_hide", false):
+			var eye := Icons.tex("eye_off" if hidden else "eye", Color.WHITE if sel or hidden else Icons.DEFAULT_COLOR)
+			draw_texture_rect(eye, Rect2(size.x - EYE_W + 10, y + (ROW_H - 22.0) * 0.5, 22, 22), false, Color(1, 1, 1, 1.0 if hidden or sel else 0.55))
 		if lock:
 			var locked: bool = row.get("locked", false)
 			var tex := Icons.tex("lock" if locked else "unlock", Color.WHITE if sel else Icons.DEFAULT_COLOR)
-			draw_texture_rect(tex, Rect2(size.x - LOCK_W + 12, y + (ROW_H - 22.0) * 0.5, 22, 22), false, Color(1, 1, 1, 1.0 if locked else 0.6))
+			draw_texture_rect(tex, Rect2(size.x - EYE_W - LOCK_W + 9, y + (ROW_H - 22.0) * 0.5, 22, 22), false, Color(1, 1, 1, 1.0 if locked else 0.6))
 	if max_scroll() > 0.0:
 		var h: float = max(size.y * size.y / (rows.size() * ROW_H), 28.0)
 		draw_rect(Rect2(size.x - 4, scroll / max_scroll() * (size.y - h), 3, h), Color(1, 1, 1, 0.25))
