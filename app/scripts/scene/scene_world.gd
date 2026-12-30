@@ -120,6 +120,7 @@ static func fov_for_lens(mm: float) -> float:
 ## Reconstrói tudo a partir do take.
 func build(take: Dictionary) -> void:
 	for n in nodes.values():
+		remove_child(n)   # sai já: o cenário antigo não divide nenhum quadro com o novo
 		n.queue_free()
 	nodes.clear()
 	cams.clear()

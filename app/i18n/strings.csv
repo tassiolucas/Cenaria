@@ -343,3 +343,9 @@ SHOWN_NOW,%s: de volta na cena %d.,%s: back in scene %d.,%s: de vuelta en la esc
 HIDDEN_HERE,Escondido nesta cena,Hidden in this scene,Oculto en esta escena
 HIST_HIDE,Escondeu,Hid,Ocultó
 HIST_SHOW,Mostrou,Showed,Mostró
+SCENE_JOIN,Emendar com a cena anterior (sem corte),Join with the previous scene (no cut),Empalmar con la escena anterior (sin corte)
+JOINED,Cena %d agora continua a cena %d sem corte,Scene %d now continues scene %d with no cut,La escena %d ahora continúa la escena %d sin corte
+JOIN_FIRST,A primeira cena não tem anterior,The first scene has no previous one,La primera escena no tiene anterior
+CUT_NOW,Cena %d virou um corte em relação à cena %d (mudou: %s),Scene %d is now a cut from scene %d (changed: %s),La escena %d ahora es un corte respecto de la escena %d (cambió: %s)
+DIR_HOWTO_8,"Não faça fade, escurecimento, dissolve nem outro efeito de transição, em nenhuma cena. A imagem continua com a mesma luz até o último quadro.","Do not add fades, darkening, dissolves or any other transition effect, in any scene. The picture keeps the same light up to the last frame.","No hagas fundidos, oscurecimientos, disoluciones ni otro efecto de transición, en ninguna escena. La imagen mantiene la misma luz hasta el último cuadro."
+DIR_CONTINUES,"**Continuação sem corte da cena %d:** o primeiro quadro segue do último quadro da cena %d. Mesma câmera, mesmo enquadramento, tudo no mesmo lugar e com a mesma luz.","**Continues scene %d with no cut:** the first frame follows from the last frame of scene %d. Same camera, same framing, everything in the same place and in the same light.","**Continúa la escena %d sin corte:** el primer cuadro sigue del último cuadro de la escena %d. Misma cámara, mismo encuadre, todo en el mismo lugar y con la misma luz."

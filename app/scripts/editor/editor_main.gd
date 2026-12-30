@@ -742,7 +742,13 @@ func _build_timeline() -> Control:
 	pm.add_item(tr("SCENE_ADD_BEFORE"), 1)
 	pm.add_separator()
 	pm.add_item(tr("SCENE_ADD_EMPTY"), 2)
-	pm.id_pressed.connect(func(id): _scene_add(["after", "before", "empty"][id]))
+	pm.add_separator()
+	pm.add_item(tr("SCENE_JOIN"), 3)
+	pm.id_pressed.connect(func(id):
+		if id == 3:
+			_scene_join()
+		else:
+			_scene_add(["after", "before", "empty"][id]))
 	row.add_child(add)
 	row.add_child(_ibtn("cut", tr("SEQ_SPLIT"), _seq_split))
 	row.add_child(_ibtn("copy", tr("DUPLICATE"), _scene_duplicate))
@@ -836,9 +842,31 @@ func _look(el: Dictionary, from: Vector3, to: Vector3) -> void:
 
 
 func _changed() -> void:
+	_keep_continuity()
 	status_label.text = ""   # o aviso da última gravação sai quando o trabalho continua
 	save_timer.start()
 	hist_timer.start()   # junta as mudanças de um mesmo gesto num passo só do histórico
+
+
+## Quem continua a cena anterior acompanha o fim dela. Se a pessoa mexeu no começo de uma dessas,
+## ela vira corte, com aviso.
+func _keep_continuity() -> void:
+	for b in Continuity.sync(Project.data):
+		Continuity.cut(_clips()[b.index])
+		_toast(tr("CUT_NOW") % [b.index + 1, b.index, ", ".join(PackedStringArray(b.what))])
+	if tracks_view != null:
+		tracks_view.queue_redraw()
+
+
+## "Emendar com a anterior": o começo desta cena passa a ser o fim da anterior.
+func _scene_join() -> void:
+	if sel_clip <= 0:
+		_toast(tr("JOIN_FIRST"))
+		return
+	Continuity.join(Project.data, sel_clip)
+	time = float(_cur_clip()["in"])
+	_film_changed()
+	_toast(tr("JOINED") % [sel_clip + 1, sel_clip])
 
 
 # ---------------------------------------------------------------- desfazer e refazer
@@ -1828,6 +1856,7 @@ func _ensure_sequence() -> void:
 			sel_clip = 0
 			Project.select_take(clips[0].takeId)
 	time = clamp(time, float(clips[sel_clip]["in"]), float(clips[sel_clip].out))
+	Continuity.adopt(Project.data)
 
 
 ## Em que cena cai o tempo t do filme: [índice, tempo dentro do take].
@@ -1880,6 +1909,7 @@ func _seq_apply(t: float) -> void:
 	if c.takeId != Project.current_take_id or world.nodes.is_empty():
 		Project.select_take(c.takeId)
 		world.build(Project.current_take())
+		recorder.settle = Recorder.SETTLE_FRAMES
 	world.set_gizmos_visible(false)
 	var cam := Project.active_camera()
 	if not cam.is_empty():
@@ -1913,7 +1943,18 @@ func _scene_add(where: String) -> void:
 	var i := sel_clip if where == "before" else sel_clip + 1
 	if where == "empty":
 		i = _clips().size()
-	_clips().insert(i, _with_hidden({"id": Project.uid(), "takeId": take.id, "in": 0.0, "out": float(take.duration)}, c))
+	var clip := _with_hidden({"id": Project.uid(), "takeId": take.id, "in": 0.0, "out": float(take.duration), "continues": ""}, c)
+	var follower := Continuity.linked(_clips(), sel_clip + 1)
+	_clips().insert(i, clip)
+	if where == "after":
+		clip.continues = c.id
+		if follower:
+			_clips()[i + 1].continues = clip.id   # a seguinte passa a continuar da cena nova
+	elif where == "before":
+		if i > 0 and String(c.get("continues", "")) == String(_clips()[i - 1].id):
+			clip.continues = _clips()[i - 1].id
+		c.continues = clip.id
+		c.erase("link")
 	Project.select_take(take.id)
 	sel_clip = i
 	time = 0.0
@@ -1924,7 +1965,7 @@ func _scene_add(where: String) -> void:
 func _scene_duplicate() -> void:
 	var c := _cur_clip()
 	var take := Project.duplicate_take(c.takeId)
-	_clips().insert(sel_clip + 1, _with_hidden({"id": Project.uid(), "takeId": take.id, "in": c["in"], "out": c.out}, c))
+	_clips().insert(sel_clip + 1, _with_hidden({"id": Project.uid(), "takeId": take.id, "in": c["in"], "out": c.out, "continues": ""}, c))
 	sel_clip += 1
 	time = float(c["in"])
 	_film_changed()
@@ -1952,7 +1993,10 @@ func _seq_split() -> void:
 		_toast(tr("SEQ_SPLIT_HINT"))
 		return
 	var cut := snappedf(time, 0.01)
-	_clips().insert(sel_clip + 1, _with_hidden({"id": Project.uid(), "takeId": c.takeId, "in": cut, "out": c.out}, c))
+	var piece := _with_hidden({"id": Project.uid(), "takeId": c.takeId, "in": cut, "out": c.out, "continues": c.id}, c)
+	if Continuity.linked(_clips(), sel_clip + 1):
+		_clips()[sel_clip + 1].continues = piece.id
+	_clips().insert(sel_clip + 1, piece)
 	c.out = cut
 	sel_clip += 1
 	time = cut
@@ -2200,6 +2244,11 @@ func _draw_timeline() -> void:
 				c.draw_line(Vector2(hx + 4.5, rect.position.y + 12), Vector2(hx + 4.5, rect.end.y - 12), Color("#1b1e24"), 2)
 			# a área dos keyframes fica embaixo da cena selecionada
 			c.draw_rect(Rect2(rect.position.x, rows_y, rect.size.x, TL_ROWS * TL_ROW_H), Color(col, 0.16))
+		if Continuity.linked(clips, i):
+			# elo sobre a divisa: esta cena continua a anterior sem corte
+			var at := Vector2(_tl_fx(acc), TL_RULER_H + 3 + (TL_CLIP_H - 8) * 0.5)
+			c.draw_circle(at, 5.0, Color("#1b1e24"))
+			c.draw_circle(at, 3.0, Color("#7ee0a1"))
 		acc += d
 	# bloco "+": nova cena no fim do filme
 	var plus := _tl_plus_rect()
@@ -3668,6 +3717,11 @@ func _take_shot(path: String, extra: Array) -> void:
 		export_height = 180
 		await _export("film", true)
 		_package2_checks(last_export_dir)
+	if "transicao" in extra:
+		for i in 3:
+			await get_tree().process_frame
+		export_height = 360
+		await _transition_checks()
 	if "ux" in extra:
 		await _ux_checks()
 	if "pilot" in extra:
@@ -3899,6 +3953,73 @@ func _package2_checks(dir: String) -> void:
 	_pk(boat_px[0] > 20 and boat_px[1] == 0 and in_doc == [true, false], "escondido na segunda cena: some da gravação e do roteiro só ali (%s px)" % [boat_px])
 	_pk(world.look == "beauty" and _clips().size() == 2, "duas cenas: depois de exportar, a cena volta ao normal")
 	print("PACOTE fim")
+
+
+# ---------------------------------------------------------------- prova das transições (desktop/CI)
+# Grava um filme de duas cenas contínuas e confere os pixels na emenda e no fim.
+# Roda com: -- --shot <png> raffi transicao
+
+func _tk(ok: bool, what: String) -> void:
+	print(("TRANSICAO ok: " if ok else "TRANSICAO FALHA: ") + what)
+
+
+## [diferença média entre dois quadros, brilho médio do segundo], de 0 a 255.
+func _frame_diff(a: Image, b: Image) -> Array:
+	var d := 0.0
+	var light := 0.0
+	var n := 0
+	for y in range(0, a.get_height(), 4):
+		for x in range(0, a.get_width(), 4):
+			var p := a.get_pixel(x, y)
+			var q := b.get_pixel(x, y)
+			d += (absf(p.r - q.r) + absf(p.g - q.g) + absf(p.b - q.b)) / 3.0
+			light += q.get_luminance()
+			n += 1
+	return [d * 255.0 / n, light * 255.0 / n]
+
+
+func _transition_checks() -> void:
+	_scene_add("after")
+	_tk(Continuity.linked(_clips(), 1) and Continuity.jumps(Project.data, 1).is_empty(), "a cena nova continua a anterior sem salto")
+	# mexer no fim da cena 1 depois de criar a 2: a 2 tem que acompanhar
+	_film_seek(2.0)
+	var cam := Project.active_camera()
+	var end_key: Dictionary = Project.keys_for(cam.id)[-1]
+	end_key.pos = Anim.arr(Anim.v3(end_key.pos) + Vector3(0.8, 0.2, 0.0))
+	_changed()
+	_tk(Continuity.linked(_clips(), 1) and Continuity.jumps(Project.data, 1).is_empty(), "mudar o fim da cena 1 leva junto o começo da 2")
+	await _export("film", false)
+	var dir := last_export_dir.path_join("filme_frames")
+	var count := DirAccess.get_files_at(dir).size()
+	_tk(count == 360, "%d quadros gravados" % count)
+	var img := func(i: int) -> Image: return Image.load_from_file(dir.path_join("%05d.png" % i))
+	# a cena 2 é toda parada: o primeiro quadro dela tem que ser igual aos seguintes
+	var still: Array = _frame_diff(img.call(240), img.call(250))
+	_tk(still[0] < 0.3, "primeiro quadro da cena 2 sai completo, com sombras (diferença %.2f)" % still[0])
+	var join: Array = _frame_diff(img.call(239), img.call(240))
+	var step: Array = _frame_diff(img.call(238), img.call(239))
+	_tk(join[0] <= step[0] * 1.5 + 0.6, "a emenda anda como um quadro qualquer (%.2f contra %.2f)" % [join[0], step[0]])
+	# Fade no fim do filme: a cena 2 é parada, então qualquer mudança de luz até o último quadro é efeito.
+	var worst := 0.0
+	for i in range(246, count, 3):
+		worst = maxf(worst, _frame_diff(img.call(240), img.call(i))[0])
+	_tk(worst < 0.3 and _frame_diff(img.call(359), img.call(359))[1] > 40.0, "o filme termina com a imagem cheia, sem fade (maior diferença %.2f em 255)" % worst)
+	# Fade no fim da cena 1: o quadro 240 mostra o mesmo cenário já sem efeito, então o 239 tem que ter a mesma luz.
+	var dip: float = join[1] - _frame_diff(img.call(239), img.call(239))[1]
+	_tk(absf(dip) < 1.5, "a cena 1 não escurece antes da emenda (diferença de brilho %.2f em 255)" % dip)
+	_tk(FileAccess.get_file_as_string(last_export_dir.path_join("roteiro.md")).contains(tr("DIR_CONTINUES") % [1, 1]),
+		"o roteiro avisa a IA de vídeo que a cena 2 continua a 1")
+	# IA por fora (conector e chat usam os mesmos comandos): a emenda não se desfaz sem ninguém pedir
+	_film_seek(9.0)
+	var table: String = _ux_el("Mesa").id
+	var spot := Anim.v3(_ux_el("Mesa").pos)
+	var r: Dictionary = await remote.run("editar_elemento", {"cena": 2, "id": table, "pos": [spot.x + 2.0, spot.y, spot.z]})
+	_tk(r.has("error") and Anim.v3(_ux_el("Mesa").pos).distance_to(spot) < 0.001 and Continuity.jumps(Project.data, 1).is_empty(),
+		"IA não desloca a Mesa no começo de uma cena contínua")
+	r = await remote.run("animar_elemento", {"cena": 2, "id": table, "keyframes": [{"t": 2.0, "pos": [spot.x + 2.0, spot.y, spot.z]}]})
+	_tk(not r.has("error") and Continuity.linked(_clips(), 1) and Continuity.jumps(Project.data, 1).is_empty(),
+		"IA anima a partir de onde a cena 1 parou")
+	print("TRANSICAO fim")
 
 
 # ---------------------------------------------------------------- prova de gestos (desktop/CI)

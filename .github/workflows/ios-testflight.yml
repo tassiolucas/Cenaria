@@ -11,7 +11,7 @@ on:
         default: ""
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**.md", ".github/workflows/tests.yml", ".github/workflows/windows.yml", "installer/**", "conector/**"]
+    paths-ignore: ["docs/**", "**.md", ".github/workflows/windows.yml", "installer/**", "conector/**"]
 
 permissions:
   contents: write
@@ -20,6 +20,8 @@ env:
   GODOT_VERSION: "4.8"
 
 jobs:
+  testes:
+    uses: ./.github/workflows/tests.yml
   chave:
     # Confere a chave da Apple num runner Linux (sem fila de Mac) antes de gastar a máquina macOS.
     runs-on: ubuntu-latest
@@ -35,7 +37,7 @@ jobs:
           python3 ci/apple_signing.py check
 
   testflight:
-    needs: chave
+    needs: [testes, chave]
     runs-on: macos-15-intel
     timeout-minutes: 90
     steps:

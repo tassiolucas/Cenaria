@@ -14,6 +14,10 @@ signal encoding   # os quadros acabaram e o ffmpeg está montando o vídeo (só 
 const NATIVE_SINGLETON := "CenariaVideo"
 
 var recording := false
+## Quadros a desenhar sem capturar antes do próximo. Depois que o cenário é remontado, o primeiro
+## quadro sai sem sombras: quem remonta pede a espera, para esse quadro nunca entrar no vídeo.
+const SETTLE_FRAMES := 3
+var settle := 0
 var _viewport: SubViewport
 var _container: SubViewportContainer
 var _was_stretch := false
@@ -31,8 +35,17 @@ func _open(viewport: SubViewport, out_size: Vector2i) -> void:
 	_previous_size = viewport.size
 	if out_size != Vector2i.ZERO:
 		viewport.size = out_size
+	settle = SETTLE_FRAMES
 	_previous_mode = viewport.render_target_update_mode
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+
+
+## Espera o quadro da amostra atual ficar pronto, mais os quadros de acomodação pedidos.
+func _drawn() -> void:
+	while settle > 0:
+		settle -= 1
+		await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
 
 
 func _close() -> void:
@@ -64,7 +77,7 @@ func record(viewport: SubViewport, sample_fn: Callable, duration: float, fps: in
 
 	for i in total:
 		sample_fn.call(float(i) / fps)
-		await RenderingServer.frame_post_draw
+		await _drawn()
 		var img := viewport.get_texture().get_image()
 		if native:
 			img.convert(Image.FORMAT_RGBA8)
@@ -140,7 +153,7 @@ func stills(viewport: SubViewport, sample_fn: Callable, shots: Array, out_size :
 	var saved := 0
 	for i in shots.size():
 		sample_fn.call(float(shots[i].t))
-		await RenderingServer.frame_post_draw
+		await _drawn()
 		var img := viewport.get_texture().get_image()
 		var path := String(shots[i].path)
 		var err: Error = img.save_png(path) if path.get_extension().to_lower() == "png" else img.save_jpg(path, 0.9)

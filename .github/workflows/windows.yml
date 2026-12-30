@@ -4,12 +4,15 @@ name: windows
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**.md", ".github/workflows/tests.yml", ".github/workflows/ios-testflight.yml", "native/**"]
+    paths-ignore: ["docs/**", "**.md", ".github/workflows/ios-testflight.yml", "native/**"]
   workflow_dispatch:
 env:
   GODOT_VERSION: "4.8"
 jobs:
+  testes:
+    uses: ./.github/workflows/tests.yml
   instalador:
+    needs: testes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
