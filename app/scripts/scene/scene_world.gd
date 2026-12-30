@@ -28,9 +28,13 @@ uniform float near_m = 0.5;
 uniform float far_m = 100.0;
 uniform float probe = -1.0;      // de 0 a 1: pinta tudo com este cinza, para medir como a tela trata a cor
 uniform bool to_linear = false;  // a tela converte de linear para sRGB depois: desfaz aqui, para o cinza sair exato
+uniform bool disparity = false;  // 1/z normalizado entre near e far, o que os controles de profundidade esperam
 void fragment() {
 	float z = max(length(VERTEX), near_m);
 	float v = 1.0 - clamp(log(z / near_m) / log(far_m / near_m), 0.0, 1.0);
+	if (disparity) {
+		v = clamp((1.0 / z - 1.0 / far_m) / (1.0 / near_m - 1.0 / far_m), 0.0, 1.0);
+	}
 	if (probe >= 0.0) {
 		v = probe;
 	}
@@ -451,6 +455,7 @@ func _apply_look() -> void:
 	_depth_mat.set_shader_parameter("near_m", float(_look_opts.get("near", 0.5)))
 	_depth_mat.set_shader_parameter("far_m", float(_look_opts.get("far", 100.0)))
 	_depth_mat.set_shader_parameter("probe", float(_look_opts.get("probe", -1.0)))
+	_depth_mat.set_shader_parameter("disparity", bool(_look_opts.get("disparity", false)))
 	_depth_mat.set_shader_parameter("to_linear", bool(_look_opts.get("to_linear", false)))
 	var colors: Dictionary = _look_opts.get("colors", {})
 	_override(_floor, _depth_mat if look == "depth" else _flat(Color.BLACK))

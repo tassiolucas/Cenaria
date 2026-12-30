@@ -73,6 +73,7 @@ var control: ControlServer
 var remote: RemoteControl
 const NOTE_COLOR := Color("#7fd1ff")
 const CAPTION_SECONDS := 2.5   # quanto tempo o comentário de um keyframe fica na tela
+const ZIP_MENU := 10          # ids do menu Gravar a partir daqui: ZIP para a IA, um por perfil de modelo
 const DEPTH_NEAR := 0.5        # metros: daqui para perto, a profundidade é branca
 const MAX_STILLS := 48
 var notes_panel: NotesPanel
@@ -459,6 +460,10 @@ func _build_top_bar() -> Control:
 	rec.get_popup().add_separator()
 	rec.get_popup().add_item(tr("RECORD_PACKAGE"), 2)
 	rec.get_popup().add_item(tr("RECORD_PACKAGE_SCENE"), 3)
+	rec.get_popup().add_separator()
+	var profiles := Shots.profiles()
+	for i in profiles.size():
+		rec.get_popup().add_item(tr("RECORD_ZIP") % (profiles[i].name if profiles[i].name != "" else tr("ZIP_GENERIC")), ZIP_MENU + i)
 	rec.get_popup().id_pressed.connect(_on_record_menu)
 	record_button = rec
 	record_button.add_theme_color_override("font_color", Color("#ff6b6b"))
@@ -1921,6 +1926,9 @@ func _seq_apply(t: float) -> void:
 
 
 func _on_record_menu(id: int) -> void:
+	if id >= ZIP_MENU:
+		_export_zip(Shots.profiles()[id - ZIP_MENU])
+		return
 	_export("film" if id in [0, 2] else "scene", id >= 2)
 
 
@@ -3220,6 +3228,8 @@ func _open_notes() -> void:
 		add_child(notes_panel)
 		notes_panel.text_edited.connect(_notes_edited)
 		notes_panel.make_key.connect(_notes_make_key)
+		notes_panel.add_ref.connect(_open_ref)
+		notes_panel.clear_refs.connect(_clear_refs)
 		notes_panel.popup_hide.connect(_notes_closed)
 	notes_el_id = el.id
 	_fill_notes()
@@ -3235,6 +3245,55 @@ func _fill_notes() -> void:
 	var sheet := _sheet(el.id)
 	notes_panel.open_for(String(el.get("title", "")), "%.1f s" % _film_t(), not key.is_empty(), String(key.get("note", "")),
 		String(sheet.get("desc", "")), String(sheet.get("never", "")), el.kind in Direction.SEEN)
+	notes_panel.set_refs(sheet.get("refs", []).size())
+
+
+## Imagem de referência do elemento (a aparência do personagem): vai no ZIP para a IA.
+func _open_ref() -> void:
+	var id := notes_el_id
+	notes_panel.hide()
+	var filters := PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; " + tr("REF_ADD")])
+	if DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
+		DisplayServer.file_dialog_show(tr("REF_ADD"), "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE, filters,
+			func(ok: bool, paths: PackedStringArray, _f: int): if ok and not paths.is_empty(): _add_ref(id, paths[0]))
+		return
+	var fd := FileDialog.new()
+	fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.filters = filters
+	fd.size = Vector2i(900, 650)
+	fd.file_selected.connect(func(p): _add_ref(id, p); fd.queue_free())
+	fd.canceled.connect(fd.queue_free)
+	add_child(fd)
+	fd.popup_centered()
+
+
+func _add_ref(id: String, path: String) -> void:
+	var bytes := FileAccess.get_file_as_bytes(path)
+	var ext := path.get_extension().to_lower()
+	if bytes.is_empty() or not ext in ProjectFile.REF_EXT or Project.find_element(id).is_empty():
+		_toast(tr("IMPORT_FAILED") + ": " + path.get_file())
+		return
+	DirAccess.make_dir_recursive_absolute(ProjectFile.REF_DIR)
+	var name := "%s.%s" % [Project.uid(), ext]
+	var f := FileAccess.open(ProjectFile.REF_DIR + "/" + name, FileAccess.WRITE)
+	if f == null:
+		_toast(tr("SAVE_FAILED"))
+		return
+	f.store_buffer(bytes)
+	f.close()
+	var sheet := _sheet(id, true)
+	sheet.refs = sheet.get("refs", []) + [name]
+	_toast(tr("REF_ADDED"))
+	_changed()
+
+
+## Tira as referências da ficha. Os arquivos ficam no aparelho (Desfazer traz de volta).
+func _clear_refs() -> void:
+	var sheet := _sheet(notes_el_id)
+	sheet.erase("refs")
+	notes_panel.set_refs(0)
+	_changed()
 
 
 ## Comentar um instante sem keyframe: cria o keyframe ali, com o elemento como está, e abre o campo.
@@ -3437,11 +3496,11 @@ func _direction_doc(scope: String, file: String) -> Dictionary:
 # e o de máscaras, quadro a quadro com o vídeo principal.
 
 ## Uma passada de gravação. Devolve o erro ("" se deu certo).
-func _record_pass(label: String, sample_fn: Callable, duration: float, path: String, out_size: Vector2i) -> String:
+func _record_pass(label: String, sample_fn: Callable, duration: float, path: String, out_size: Vector2i, fps := 30) -> String:
 	export_step = label
 	var result := []
 	recorder.finished.connect(func(p, e): result.append_array([p, e]), CONNECT_ONE_SHOT)
-	recorder.record(sub_viewport, sample_fn, duration, 30, path, out_size)
+	recorder.record(sub_viewport, sample_fn, duration, fps, path, out_size)
 	while result.is_empty():
 		await get_tree().process_frame
 	return String(result[1])
@@ -3591,6 +3650,157 @@ func _export(scope: String, guides: bool) -> void:
 		get_tree().quit(0 if err == "" else 1)
 
 
+# ---------------------------------------------------------------- ZIP para a IA, por tomadas
+
+## Distâncias (m) do ponto mais perto e do mais longe que aparecem na tomada, medidas na imagem.
+func _depth_range(sample_fn: Callable, duration: float, undo_srgb: bool, out_size: Vector2i) -> Vector2:
+	const NEAR := 0.1
+	const FAR := 4000.0
+	var hi := 0.0
+	var lo := 1.0
+	world.set_look("depth", {"near": NEAR, "far": FAR, "to_linear": undo_srgb})
+	var probes := []   # no tamanho do vídeo: o enquadramento da vista do editor é outro
+	for i in 5:
+		probes.append({"t": duration * i / 4.0, "path": "user://profundidade-%d.png" % i})
+	await recorder.stills(sub_viewport, sample_fn, probes, out_size)
+	for probe in probes:
+		var img := Image.load_from_file(probe.path)
+		DirAccess.remove_absolute(probe.path)
+		if img == null:
+			continue
+		for y in range(0, img.get_height(), 4):
+			for x in range(0, img.get_width(), 4):
+				var v := img.get_pixel(x, y).r
+				if v > 0.004:   # preto é céu
+					hi = max(hi, v)
+					lo = min(lo, v)
+	if hi <= 0.0:
+		return Vector2(DEPTH_NEAR, 100.0)
+	var near: float = NEAR * pow(FAR / NEAR, 1.0 - hi)
+	var far: float = NEAR * pow(FAR / NEAR, 1.0 - lo)
+	return Vector2(near, max(far * 1.05, near * 1.5))
+
+
+## Um ZIP com o filme dividido em tomadas que o modelo do perfil aceita: de cada uma, o previs, a
+## profundidade, as máscaras, o primeiro e o último quadro e o prompt; mais as referências e o filme todo.
+func _export_zip(profile: Dictionary) -> void:
+	if recorder.recording or exporting:
+		return
+	if Project.active_camera().is_empty():
+		_toast(tr("NO_CAMERA"))
+		return
+	exporting = true
+	playing = false
+	play_button.icon = Icons.tex("play")
+	record_button.disabled = true
+	_pip_off()
+	caption_box.visible = false
+	var back_film_t := _film_t()
+	var scenes := _direction_scenes("film")
+	var fps := int(profile.fps)
+	var out_size := Shots.size(aspect, profile)
+	var name := "%s_%s" % [ProjectFile.slug(String(Project.data.get("name", ""))), ProjectFile.stamp_compact()]
+	var base := OS.get_user_data_dir().path_join("Exportados")
+	var dir := base.path_join(name)
+	DirAccess.make_dir_recursive_absolute(dir.path_join("filme"))
+	var total := _seq_total()
+	var video := {"file": "previs.mp4", "fps": fps, "frames": int(round(total * fps)), "width": out_size.x, "height": out_size.y, "aspect": aspect}
+	var film := Direction.build(Project.data, scenes, video)
+	var colors := {}   # título → cor, a mesma em todas as tomadas
+	var legend := []
+	var by_id := {}
+	var refs := {}     # título → arquivos no pacote
+	for i in film.cast.size():
+		var c: Dictionary = film.cast[i]
+		colors[c.title] = _mask_color(i)
+		legend.append({"title": c.title, "color": "#" + _mask_color(i).to_html(false)})
+		for id in c.ids:
+			by_id[id] = colors[c.title]
+			for ref in _sheet(id).get("refs", []):
+				var src := ProjectFile.REF_DIR + "/" + String(ref).get_file()
+				if not FileAccess.file_exists(src):
+					continue
+				DirAccess.make_dir_recursive_absolute(dir.path_join("referencias"))
+				var file := "referencias/%s-%d.%s" % [ProjectFile.slug(c.title), refs.get(c.title, []).size() + 1, src.get_extension()]
+				if DirAccess.copy_absolute(src, dir.path_join(file)) == OK:
+					refs[c.title] = refs.get(c.title, []) + [file]
+	var pack := {"format": AiPackage.FORMAT, "version": AiPackage.VERSION, "project": String(Project.data.get("name", "")),
+		"profile": profile, "size": [out_size.x, out_size.y], "aspect": aspect, "duration": snappedf(total, 0.001),
+		"references": refs, "masks": legend, "shots": []}
+
+	film.files = [{"file": "previs.mp4", "what": "video"}, {"file": "direcao.json", "what": "data"}, {"file": "camera.txt", "what": "camera"}]
+	var err: String = await _record_pass(tr("EXPORT_STEP_VIDEO"), _seq_apply, total, dir.path_join("filme/previs.mp4"), out_size, fps)
+	var plan := Shots.plan(scenes, profile)
+	var undo_srgb := false
+	for shot in plan:
+		if err != "":
+			break
+		var sdir := AiPackage.shot_dir(shot.index)
+		var at := dir.path_join(sdir)
+		DirAccess.make_dir_recursive_absolute(at)
+		# os quadros além do filme (grade do modelo) repetem o último
+		var last: float = float(shot.frames - 1) / fps
+		var from: float = shot.start + 0.00001
+		var sample_fn := func(t): _seq_apply(from + min(t, last))
+		var length: float = (shot.gen_frames - 0.5) / fps
+		var step := " %d/%d" % [shot.index, plan.size()]
+		err = await _record_pass(tr("EXPORT_STEP_VIDEO") + step, sample_fn, length, at.path_join("previs.mp4"), out_size, fps)
+		if err != "":
+			break
+		sample_fn.call(0.0)
+		if shot.index == 1:
+			undo_srgb = await _depth_needs_linear(sample_fn)
+		var span := await _depth_range(sample_fn, last, undo_srgb, out_size)
+		world.set_look("depth", {"near": span.x, "far": span.y, "to_linear": undo_srgb, "disparity": true})
+		err = await _record_pass(tr("EXPORT_STEP_DEPTH") + step, sample_fn, length, at.path_join("profundidade.mp4"), out_size, fps)
+		if err == "":
+			world.set_look("mask", {"colors": by_id})
+			err = await _record_pass(tr("EXPORT_STEP_MASKS") + step, sample_fn, length, at.path_join("mascaras.mp4"), out_size, fps)
+		world.set_look("beauty")
+		if err != "":
+			break
+		export_step = tr("EXPORT_STEP_STILLS") + step
+		var stills := [{"t": 0.0, "path": at.path_join("inicio.jpg")}, {"t": last, "path": at.path_join("fim.jpg")}]
+		if await recorder.stills(sub_viewport, sample_fn, stills, out_size) != stills.size():
+			err = tr("SAVE_FAILED")
+		var doc := Direction.build(Project.data, Shots.scenes_of(shot, scenes),
+			{"file": "previs.mp4", "fps": fps, "frames": shot.frames, "width": out_size.x, "height": out_size.y, "aspect": aspect})
+		var info := {"index": shot.index, "dir": sdir, "join": shot.join, "start": snappedf(shot.start, 0.001), "end": snappedf(shot.end, 0.001),
+			"frames": shot.gen_frames, "use_frames": shot.frames,
+			"depth": {"encoding": "disparity", "near_m": snappedf(span.x, 0.001), "far_m": snappedf(span.y, 0.001)}}
+		pack.shots.append(info)
+		if not (_write_text(at.path_join("tomada.json"), JSON.stringify(info, "  ")) and _write_text(at.path_join("prompt.md"), AiPackage.prompt(doc, info, refs))):
+			err = tr("SAVE_FAILED")
+	world.set_look("beauty")
+	if err == "" and not (_write_text(dir.path_join("pacote.json"), JSON.stringify(pack, "  ")) and _write_text(dir.path_join("LEIA-ME.md"), AiPackage.readme(pack))
+			and _write_text(dir.path_join("filme/direcao.json"), Direction.to_json(film)) and _write_text(dir.path_join("filme/roteiro.md"), Direction.markdown(film))
+			and _write_text(dir.path_join("filme/camera.txt"), Direction.camera_re10k(film))):
+		err = tr("SAVE_FAILED")
+	var zip_path := dir + ".zip"
+	if err == "":
+		export_step = tr("EXPORT_STEP_ZIP")
+		status_label.text = export_step
+		await get_tree().process_frame
+		if AiPackage.zip_dir(dir, zip_path) != "":
+			err = tr("SAVE_FAILED")
+			DirAccess.remove_absolute(zip_path)
+		else:
+			AiPackage.remove_dir(dir)   # tudo já está no ZIP
+	exporting = false
+	export_step = ""
+	last_export_dir = zip_path
+	record_button.disabled = false
+	_film_seek(back_film_t)
+	_rebuild_all()
+	var message: String = (tr("EXPORT_DONE") % (name + ".zip")) if err == "" else (tr("EXPORT_FAILED") % err)
+	status_label.text = message
+	_toast(message)
+	if err == "" and is_pc() and not "--shot" in OS.get_cmdline_user_args():
+		OS.shell_open(base)
+	print("EXPORTADO ", zip_path, " ", err)
+	export_finished.emit(zip_path, err)
+
+
 # ---------------------------------------------------------------- prints para conferência (desktop/CI)
 
 func _take_shot(path: String, extra: Array) -> void:
@@ -3717,6 +3927,18 @@ func _take_shot(path: String, extra: Array) -> void:
 		export_height = 180
 		await _export("film", true)
 		_package2_checks(last_export_dir)
+	if "zip" in extra:
+		# duas cenas contínuas e uma referência, com um perfil pequeno para o CI
+		for i in 3:
+			await get_tree().process_frame
+		_scene_add("after")
+		var img := Image.create(8, 8, false, Image.FORMAT_RGB8)
+		img.save_png("user://ref-teste.png")
+		_add_ref(_ux_el("Raffi").id, "user://ref-teste.png")
+		var profile: Dictionary = Shots.profiles()[0].duplicate()
+		profile.merge({"short_edge": 180, "size_multiple": 4, "min_frames": 39, "max_frames": 141}, true)
+		await _export_zip(profile)
+		_zip_checks(last_export_dir)
 	if "transicao" in extra:
 		for i in 3:
 			await get_tree().process_frame
@@ -3884,6 +4106,53 @@ func _package_checks(dir: String) -> void:
 	_pk(world.look == "beauty" and not exporting and mesa_mesh.material_override is StandardMaterial3D
 		and (mesa_mesh.material_override as StandardMaterial3D).shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED
 		and world._env.background_color.is_equal_approx(Color("#f0b27a")), "depois de exportar, a cena volta às cores normais")
+	print("PACOTE fim")
+
+
+func _zip_checks(path: String) -> void:
+	var zip := ZIPReader.new()
+	if zip.open(path) != OK:
+		print("PACOTE FALHA: o ZIP não abre")
+		print("PACOTE fim")
+		return
+	var files := zip.get_files()
+	var pack = JSON.parse_string(zip.read_file("pacote.json").get_string_from_utf8())
+	_pk(pack is Dictionary and files.has("LEIA-ME.md") and files.has("filme/roteiro.md") and files.has("filme/direcao.json"), "zip: índice, LEIA-ME e roteiro do filme")
+	if not pack is Dictionary:
+		print("PACOTE fim")
+		return
+	var shots: Array = pack.shots
+	var used := 0
+	for s in shots:
+		used += int(s.use_frames)
+	_pk(shots.size() == 3 and used == int(round(_seq_total() * 24)), "zip: %d tomadas somam os %d quadros do filme" % [shots.size(), used])
+	_pk(shots.all(func(s): return (int(s.frames) - 5) % 17 == 0 and int(s.frames) >= int(s.use_frames)), "zip: quadros na grade do modelo")
+	_pk(shots.map(func(s): return s.join) == ["start", "continue", "continue"], "zip: emendas declaradas (%s)" % [shots.map(func(s): return s.join)])
+	var complete := true
+	var counts := []
+	for s in shots:
+		for f in ["prompt.md", "tomada.json", "inicio.jpg", "fim.jpg"]:
+			complete = complete and files.has(s.dir + "/" + f)
+		for f in ["previs", "profundidade", "mascaras"]:
+			var n := Array(files).filter(func(p): return String(p).begins_with(s.dir + "/" + f + "_frames/") and String(p).ends_with(".png")).size()
+			if n != int(s.frames):
+				counts.append([s.dir, f, n, s.frames])
+	_pk(complete, "zip: cada tomada tem prompt, dados e quadros inicial e final")
+	_pk(counts.is_empty(), "zip: previs, profundidade e máscaras com os quadros da tomada %s" % [counts])
+	# o mais perto da tomada fica branco no quadro em que aparece (aqui, o último)
+	var img := Image.new()
+	img.load_png_from_buffer(zip.read_file(shots[0].dir + "/profundidade_frames/%05d.png" % (int(shots[0].use_frames) - 1)))
+	var lit := 0.0
+	var dark := 1.0
+	for y in range(0, img.get_height(), 2):
+		for x in range(0, img.get_width(), 2):
+			lit = max(lit, img.get_pixel(x, y).r)
+			dark = min(dark, img.get_pixel(x, y).r)
+	_pk(lit > 0.85 and dark < 0.05, "zip: profundidade usa a faixa inteira de cinza (%.2f a %.2f)" % [dark, lit])
+	var prompt := zip.read_file(shots[0].dir + "/prompt.md").get_string_from_utf8()
+	_pk(files.has("referencias/raffi-1.png") and "referencias/raffi-1.png" in prompt and not "PKG_" in prompt and not "DIR_" in prompt, "zip: a referência do Raffi vai no pacote e no prompt")
+	zip.close()
+	_pk(world.look == "beauty" and not exporting, "zip: depois de exportar, a cena volta ao normal")
 	print("PACOTE fim")
 
 

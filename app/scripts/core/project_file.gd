@@ -7,6 +7,8 @@ extends RefCounted
 const EXT := "cenaria"
 const DIR := "user://Projetos"
 const BACKUP_DIR := "user://Projetos/Copias automaticas"
+const REF_DIR := "user://referencias"
+const REF_EXT := ["png", "jpg", "jpeg", "webp"]
 const ASSET_DIR := "user://assets"
 const ASSET_EXT := ["glb", "gltf"]
 const KEEP_BACKUPS := 20
@@ -58,6 +60,17 @@ static func asset_paths(data: Dictionary) -> Array:
 	return out
 
 
+## Imagens de referência anexadas às fichas dos elementos.
+static func ref_paths(data: Dictionary) -> Array:
+	var out := []
+	for sheet in data.get("cast", {}).values():
+		for name in sheet.get("refs", []):
+			var p := REF_DIR + "/" + String(name).get_file()
+			if not out.has(p):
+				out.append(p)
+	return out
+
+
 ## Grava o projeto num arquivo .cenaria. Devolve "" ou o erro.
 static func pack(data: Dictionary, path: String) -> String:
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
@@ -70,6 +83,11 @@ static func pack(data: Dictionary, path: String) -> String:
 	for p in asset_paths(data):
 		if FileAccess.file_exists(p):
 			zip.start_file("assets/" + p.get_file())
+			zip.write_file(FileAccess.get_file_as_bytes(p))
+			zip.close_file()
+	for p in ref_paths(data):
+		if FileAccess.file_exists(p):
+			zip.start_file("referencias/" + p.get_file())
 			zip.write_file(FileAccess.get_file_as_bytes(p))
 			zip.close_file()
 	zip.close()
@@ -93,8 +111,16 @@ static func unpack(path: String) -> Dictionary:
 		return {"error": "arquivo de projeto sem project.json", "json": ""}
 	var text := zip.read_file("project.json").get_string_from_utf8()
 	DirAccess.make_dir_recursive_absolute(ASSET_DIR)
+	DirAccess.make_dir_recursive_absolute(REF_DIR)
 	for f in files:
 		var name := String(f).get_file()
+		if String(f) == "referencias/" + name and not name.begins_with(".") and name.get_extension().to_lower() in REF_EXT:
+			if not FileAccess.file_exists(REF_DIR + "/" + name):
+				var ref := FileAccess.open(REF_DIR + "/" + name, FileAccess.WRITE)
+				if ref != null:
+					ref.store_buffer(zip.read_file(f))
+					ref.close()
+			continue
 		if not String(f).begins_with("assets/") or String(f) != "assets/" + name or name.begins_with("."):
 			continue
 		if not name.get_extension().to_lower() in ASSET_EXT:

@@ -1,0 +1,4 @@
+[
+  {"id": "minimax-h3", "name": "MiniMax H3", "fps": 24, "grid_step": 17, "grid_offset": 5, "min_frames": 124, "max_frames": 362, "short_edge": 768, "max_area": 1032192, "size_multiple": 32},
+  {"id": "generico", "name": "", "fps": 24, "grid_step": 1, "grid_offset": 0, "min_frames": 1, "max_frames": 192, "short_edge": 720, "max_area": 921600, "size_multiple": 8}
+]

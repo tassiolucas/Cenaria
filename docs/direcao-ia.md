@@ -102,6 +102,26 @@ Primeira linha: identificação do vídeo. Depois, uma linha por quadro:
 `tempo_em_microssegundos fx fy cx cy 0 0` e a matriz 3×4 do mundo para a câmera, linha a linha,
 na convenção OpenCV (x direita, y baixo, z frente). `fx` e `fy` estão em fração da largura e da altura.
 
+## ZIP para a IA, por tomadas
+
+No menu Gravar, **ZIP para a IA** gera `Exportados/<projeto>_<data>_<hora>.zip` com o filme dividido em tomadas
+que o modelo consegue gerar de uma vez.
+
+```
+LEIA-ME.md            regras para a IA e lista das tomadas
+pacote.json           índice: perfil, tamanho, referências, cores das máscaras e tomadas
+referencias/          imagens anexadas às fichas (botão Comentar › Anexar referência)
+tomadas/01/           previs.mp4, profundidade.mp4, mascaras.mp4, inicio.jpg, fim.jpg, prompt.md, tomada.json
+filme/                previs.mp4 inteiro, roteiro.md, direcao.json, camera.txt
+```
+
+- Os modelos ficam em `app/data/model_profiles.json`: fps, grade de quadros (`grid_step * k + grid_offset`),
+  mínimo e máximo de quadros e tamanho. Para outro modelo, acrescente um perfil.
+- Cena maior que o máximo vira pedaços iguais; cenas curtas que seguem sem corte são juntadas.
+- `join`: `start`, `cut` ou `continue`. `frames` é o que gerar; `use_frames`, o que aproveitar (o resto repete o último).
+- `profundidade.mp4` aqui é **disparidade** (1/z, branco perto), normalizada por tomada com o perto e o longe
+  medidos na imagem. Vai direto para um controle de profundidade. O "Pacote para a IA" continua com a escala logarítmica.
+
 ## Como usar no pipeline do Colab
 
 1. Guia de profundidade: use `profundidade.mp4` convertido para disparidade, no lugar da profundidade estimada do vídeo.
