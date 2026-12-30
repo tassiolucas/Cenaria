@@ -52,6 +52,7 @@ static func build(project: Dictionary, scenes: Array, video: Dictionary) -> Dict
 	}
 	for i in scenes.size():
 		doc.scenes.append(_scene(scenes[i], i, fps, frames, ratio))
+		doc.scenes[i].continues_previous = i > 0 and _continues(scenes[i - 1], scenes[i])
 	doc.camera_track = _camera_track(scenes, fps, frames)
 	var never: Array = doc.project.never.duplicate()
 	for c in doc.cast:
@@ -60,6 +61,16 @@ static func build(project: Dictionary, scenes: Array, video: Dictionary) -> Dict
 				never.append(n)
 	doc.never_all = never
 	return doc
+
+
+## A cena segue a anterior sem corte? (marcada como continuação, ou pedaço seguinte do mesmo take)
+static func _continues(prev: Dictionary, cur: Dictionary) -> bool:
+	if String(cur.clip.get("continues", "")) != String(prev.clip.get("id", "-")):
+		return false
+	if prev.take.id == cur.take.id and absf(float(cur.clip["in"]) - float(prev.clip.out)) < Anim.SAME_TIME:
+		return true
+	return Continuity.diff(Continuity.state(prev.take, prev.clip, float(prev.clip.out)),
+		Continuity.state(cur.take, cur.clip, float(cur.clip["in"]))).is_empty()
 
 
 ## O take sem os elementos escondidos nesta cena (clip.hidden). Não altera o original.
@@ -462,7 +473,7 @@ static func markdown(doc: Dictionary) -> String:
 	L.append("")
 	L.append("## " + _t("DIR_HOWTO_TITLE"))
 	L.append("")
-	for i in 7:
+	for i in 8:
 		L.append("%d. %s" % [i + 1, _t("DIR_HOWTO_%d" % (i + 1))])
 	L.append("")
 	L.append("## " + _t("DIR_STYLE_TITLE"))
@@ -492,6 +503,9 @@ static func markdown(doc: Dictionary) -> String:
 		L.append("")
 		L.append("**%s:** %s" % [_t("DIR_WHAT"), sc.note if sc.note != "" else _t("DIR_EMPTY")])
 		L.append("")
+		if sc.continues_previous:
+			L.append(_t("DIR_CONTINUES") % [sc.index - 1, sc.index - 1])
+			L.append("")
 		_md_camera(L, sc)
 		_md_frame(L, sc)
 		_md_moves(L, sc)

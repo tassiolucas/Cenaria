@@ -512,7 +512,7 @@
   {
    "name": "criar_cena",
    "title": "Criar cena",
-   "description": "Cria uma cena depois de outra. Por padrão continua do ponto em que a anterior termina, com os mesmos elementos parados. vazia = true leva só câmeras e luzes e põe a cena no fim do filme.",
+   "description": "Cria uma cena depois de outra. Por padrão continua do ponto em que a anterior termina, sem corte, com os mesmos elementos parados: o começo dela fica preso ao fim da anterior (continua = true), e mudanças nesse começo são recusadas. vazia = true leva só câmeras e luzes e põe a cena no fim do filme.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -545,7 +545,7 @@
   {
    "name": "editar_cena",
    "title": "Editar cena",
-   "description": "Muda a duração (os keyframes acompanham, na mesma proporção), a descrição do que acontece ou a cor do céu.",
+   "description": "Muda a duração (os keyframes acompanham, na mesma proporção), a descrição do que acontece, a cor do céu ou se a cena continua a anterior sem corte.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -553,6 +553,10 @@
       "type": "integer",
       "minimum": 1,
       "description": "Número da cena, a partir de 1. Sem ele, vale a cena aberta."
+     },
+     "continua": {
+      "type": "boolean",
+      "description": "true emenda com a cena anterior (o começo passa a ser o fim dela); false torna um corte. Só use false se a pessoa quer um corte."
      },
      "duration": {
       "type": "number",

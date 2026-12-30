@@ -427,5 +427,34 @@ func _initialize() -> void:
 	else:
 		FileAccess.open(Secrets.SETTINGS, FileAccess.WRITE).store_string(real_settings)
 
+	# continuidade entre cenas
+	var c_take := {"id": "t1", "sky": "#000000", "activeCameraId": "c", "tracks": [{"elementId": "c", "keys": [
+			{"t": 0.0, "pos": [0, 1, 5], "rot": [0, 0, 0], "scale": [1, 1, 1], "lens": 35.0}, {"t": 4.0, "pos": [0, 1, 2], "rot": [0, 10, 0], "scale": [1, 1, 1], "lens": 50.0}]}],
+		"elements": [{"id": "c", "kind": "camera", "title": "Câmera"}, {"id": "a", "kind": "object", "title": "Barco", "pos": [1, 0, 0]}]}
+	var c_next: Dictionary = c_take.duplicate(true)
+	c_next.id = "t2"
+	c_next.tracks = []
+	c_next.sky = "#ffffff"
+	c_next.elements[1].pos = [3, 0, 0]
+	var film := {"scenes": [{"takes": [c_take, c_next]}], "sequence": {"clips": [
+		{"id": "1", "takeId": "t1", "in": 0.0, "out": 4.0}, {"id": "2", "takeId": "t2", "in": 0.0, "out": 4.0}]}}
+	var clips: Array = film.sequence.clips
+	check(Continuity.jumps(film, 1) == ["céu", "Câmera", "Barco"], "continuidade: aponta o que salta entre as cenas")
+	Continuity.adopt(film)
+	check(not Continuity.linked(clips, 1), "continuidade: projeto antigo com salto não é emendado sozinho")
+	Continuity.join(film, 1)
+	check(Continuity.jumps(film, 1).is_empty() and c_next.elements[1].pos == [1.0, 0.0, 0.0] and is_equal_approx(c_next.elements[0].props.lens, 50.0), "continuidade: emendar leva o fim de uma para o começo da outra")
+	c_take.elements[1].pos = [2, 0, 0]
+	check(Continuity.sync(film).is_empty() and Continuity.jumps(film, 1).is_empty(), "continuidade: mudar o fim da primeira leva a segunda junto")
+	clips[1].hidden = ["a"]
+	check(Continuity.sync(film).is_empty(), "continuidade: esconder um elemento não vira salto")
+	clips[1].erase("hidden")
+	c_next.elements[1].pos = [9, 0, 0]
+	var broke := Continuity.sync(film)
+	check(broke.size() == 1 and broke[0].what == ["Barco"] and c_next.elements[1].pos == [9, 0, 0], "continuidade: mexer no começo da segunda é apontado, não sobrescrito")
+	var split := {"scenes": film.scenes, "sequence": {"clips": [{"id": "1", "takeId": "t1", "in": 0.0, "out": 2.0},
+		{"id": "2", "takeId": "t1", "in": 2.0, "out": 4.0, "continues": "1"}]}}
+	check(Continuity.jumps(split, 1).is_empty() and Continuity.sync(split).is_empty(), "continuidade: cena cortada em duas já é contínua")
+
 	print("%d falha(s)" % failures)
 	quit(1 if failures > 0 else 0)

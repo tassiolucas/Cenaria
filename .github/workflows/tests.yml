@@ -1,7 +1,10 @@
 name: tests
+# Também roda por dentro dos workflows do instalador e do TestFlight: sem passar aqui, nada é gerado.
 on:
   push:
+    branches-ignore: [main]
   pull_request:
+  workflow_call:
 env:
   GODOT_VERSION: "4.8"
 jobs:
@@ -37,6 +40,19 @@ jobs:
           grep -q "CHAT fim" chat.log
           if grep -q "CHAT FALHA\|API FALHA" chat.log; then exit 1; fi
           test "$(grep -c 'CHAT ok' chat.log)" -ge 13
+      - name: Prova das transições (emenda sem salto, sem escurecer), nos dois renderizadores
+        run: |
+          sudo apt-get install -y -qq mesa-vulkan-drivers > /dev/null
+          export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+          for r in "opengl3 gl_compatibility" "vulkan mobile"; do
+            set -- $r
+            rm -rf ~/.local/share/godot/app_userdata/Cenaria/Exportados
+            xvfb-run -a -s "-screen 0 1400x1100x24" godot --path app --rendering-driver $1 --rendering-method $2 -- --lang pt --shot transicao.png raffi transicao 2>&1 | tee transicao.log
+            grep "TRANSICAO " transicao.log
+            if grep -q "TRANSICAO FALHA" transicao.log; then exit 1; fi
+            grep -q "TRANSICAO fim" transicao.log
+            test "$(grep -c 'TRANSICAO ok' transicao.log)" -ge 10
+          done
       - name: Prova de gravação (desktop, sequência de PNG, com o roteiro ao lado)
         run: |
           E=~/.local/share/godot/app_userdata/Cenaria/Exportados

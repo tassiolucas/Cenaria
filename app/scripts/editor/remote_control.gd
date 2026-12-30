@@ -31,6 +31,7 @@ func run(cmd: String, args: Dictionary) -> Dictionary:
 		"ver_imagem": return await _image(args)
 	# daqui para baixo mexe no projeto: fecha antes o que a pessoa estava fazendo, num passo separado
 	ed._history_commit()
+	var before: Dictionary = Project.data.duplicate(true)
 	var r: Dictionary
 	match cmd:
 		"criar_objeto": r = _create_object(args)
@@ -50,6 +51,22 @@ func run(cmd: String, args: Dictionary) -> Dictionary:
 			return {"result": "Desfeito."}
 		_: return err("comando desconhecido: " + cmd)
 	if not r.has("error"):
+		var broken := Continuity.sync(Project.data)
+		if not broken.is_empty():
+			# pela IA, uma cena contínua só vira corte quando isso é pedido: a mudança é desfeita
+			var keep: String = ed._cur_clip().id
+			Project.data = before
+			ed.sel_clip = -1
+			for i in ed._clips().size():
+				if ed._clips()[i].id == keep:
+					ed.sel_clip = i
+			Project.select_take(ed._clips()[max(ed.sel_clip, 0)].takeId)
+			ed._rebuild_all()
+			var b: Dictionary = broken[0]
+			return err(("Nada mudou: a cena %d continua a cena %d sem corte e isso mudaria o começo dela (%s). "
+				+ "Para mover algo, use animar_elemento com o primeiro keyframe depois de t = 0, ou mude o fim da cena %d. "
+				+ "Se a pessoa quer um corte ali, use antes editar_cena com continua = false.")
+				% [b.index + 1, b.index, ", ".join(PackedStringArray(b.what)), b.index])
 		ed._rebuild_all()
 		ed._changed()
 		ed._history_commit()
@@ -165,7 +182,7 @@ func _project() -> Dictionary:
 			if not ks.is_empty():
 				e.keyframes = ks
 			els.append(e)
-		scenes.append({"cena": i + 1, "duration": snappedf(ed._clip_len(c), 0.01), "note": String(c.get("note", "")), "sky": take.get("sky", ""), "elements": els})
+		scenes.append({"cena": i + 1, "continua": Continuity.linked(clips, i), "duration": snappedf(ed._clip_len(c), 0.01), "note": String(c.get("note", "")), "sky": take.get("sky", ""), "elements": els})
 	return {"name": Project.data.get("name", ""), "aspect": ed.aspect, "current_scene": ed.sel_clip + 1,
 		"style": String(rules.get("style", "")), "never": String(rules.get("never", "")), "scenes": scenes}
 
@@ -354,6 +371,14 @@ func _animate(args: Dictionary) -> Dictionary:
 	var keys := Project.keys_for(el.id).duplicate(true)
 	if args.get("replace") == true:
 		keys = keys.filter(func(k): return float(k.t) < t_in - Anim.SAME_TIME or float(k.t) > t_out + Anim.SAME_TIME)
+	# numa cena que continua a anterior, o começo fica preso onde a outra parou
+	var first_t: float = snappedf(t_in, 0.01)
+	if Continuity.linked(ed._clips(), ed.sel_clip) and not list.is_empty() and Anim.key_at(keys, first_t) < 0:
+		var now := Anim.sample(el, Project.keys_for(el.id), first_t)
+		var start := {"t": first_t, "pos": Anim.arr(now.pos), "rot": Anim.arr(now.rot), "scale": Anim.arr(now.scale)}
+		if el.kind == "camera":
+			start.lens = now.lens
+		Anim.set_key(keys, start)
 	# valida tudo antes de mexer: ou entra a lista inteira, ou nada muda
 	for i in list.size():
 		var k = list[i]
@@ -415,7 +440,10 @@ func _scene_new(args: Dictionary) -> Dictionary:
 	if e != "":
 		return err(e)
 	ed._scene_add("empty" if args.get("vazia") == true else "after")
-	return _scene_edit({"cena": ed.sel_clip + 1, "duration": args.get("duration"), "note": args.get("note"), "sky": args.get("sky")})
+	var sky = args.get("sky")
+	if sky != null:
+		Continuity.cut(ed._cur_clip())   # céu novo é pedido de corte
+	return _scene_edit({"cena": ed.sel_clip + 1, "duration": args.get("duration"), "note": args.get("note"), "sky": sky})
 
 
 static func _scene_problem(args: Dictionary) -> String:
@@ -434,6 +462,13 @@ func _scene_edit(args: Dictionary) -> Dictionary:
 	if e != "":
 		return err(e)
 	var clip: Dictionary = ed._cur_clip()
+	if args.get("continua") is bool:
+		if not args.continua:
+			Continuity.cut(clip)
+		elif ed.sel_clip == 0:
+			return err("a primeira cena não tem anterior para continuar")
+		else:
+			Continuity.join(Project.data, ed.sel_clip)
 	if args.get("duration") != null:
 		ed._clip_retime(clip, float(clip["in"]) + float(args.duration))
 	if args.get("note") is String:
@@ -443,7 +478,8 @@ func _scene_edit(args: Dictionary) -> Dictionary:
 			clip.note = text(args.note)
 	if args.get("sky") != null:
 		Project.current_take().sky = String(args.sky)
-	return {"result": {"cena": ed.sel_clip + 1, "duration": snappedf(ed._clip_len(clip), 0.01)}}
+	return {"result": {"cena": ed.sel_clip + 1, "duration": snappedf(ed._clip_len(clip), 0.01),
+		"continua": Continuity.linked(ed._clips(), ed.sel_clip)}}
 
 
 func _scene_del(args: Dictionary) -> Dictionary:

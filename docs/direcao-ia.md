@@ -125,3 +125,9 @@ O olho na lista (tecla H no computador) esconde o elemento só na cena aberta. F
 (lista de ids na cena da linha do filme, porque cenas cortadas dividem o mesmo take). O escondido some da
 vista, da gravação, da profundidade, das máscaras e do roteiro daquela cena; animação, comentários e ficha
 continuam guardados. Cena nova, duplicada ou cortada herda os escondidos da cena de origem. Câmeras não se escondem.
+
+## Cenas contínuas
+
+Uma cena criada com "depois desta", ou com o corte de uma cena em duas, continua a anterior sem corte (o ponto verde na divisa da linha do tempo). O começo dela acompanha o fim da outra: câmera, lente, posições, céu e luzes. Se a pessoa mexe nesse começo, a cena vira um corte, com aviso. Pelo conector ou pelo chat, a mudança é recusada, a menos que a IA torne a cena um corte antes (`editar_cena` com `continua = false`). "Emendar com a cena anterior", no menu **Cena**, refaz a emenda.
+
+A prova `-- --shot x.png raffi transicao` grava o filme e confere os pixels na emenda e no fim. Ela roda no CI, e o instalador e o TestFlight só saem se passar.
