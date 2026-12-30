@@ -456,5 +456,30 @@ func _initialize() -> void:
 		{"id": "2", "takeId": "t1", "in": 2.0, "out": 4.0, "continues": "1"}]}}
 	check(Continuity.jumps(split, 1).is_empty() and Continuity.sync(split).is_empty(), "continuidade: cena cortada em duas já é contínua")
 
+	_test_zip_plan()
 	print("%d falha(s)" % failures)
 	quit(1 if failures > 0 else 0)
+
+
+func _test_zip_plan() -> void:
+	var h3: Dictionary = Shots.profiles()[0]
+	check(Shots.gen_frames(100, h3) == 124 and Shots.gen_frames(124, h3) == 124 and Shots.gen_frames(125, h3) == 141, "zip: quadros na grade 17k+5, com mínimo")
+	var sizes := [Shots.size("16:9", h3), Shots.size("9:16", h3)]
+	check(sizes == [Vector2i(1344, 768), Vector2i(768, 1344)], "zip: tamanho do H3 (%s)" % [sizes])
+	var take := {"id": "t1", "activeCameraId": "", "elements": [], "tracks": []}
+	var long := {"clip": {"id": "a", "takeId": "t1", "in": 0.0, "out": 40.0}, "take": take, "start": 0.0}
+	var shots := Shots.plan([long], h3)
+	check(shots.size() == 3 and shots.map(func(s): return s.join) == ["start", "continue", "continue"], "zip: cena longa vira três tomadas emendadas")
+	var sum := 0
+	for s in shots:
+		sum += s.frames
+	check(sum == 960 and shots.all(func(s): return s.frames <= 362), "zip: as tomadas somam os quadros do filme")
+	var a := {"clip": {"id": "a", "takeId": "t1", "in": 0.0, "out": 2.0}, "take": take, "start": 0.0}
+	var b := {"clip": {"id": "b", "takeId": "t1", "in": 2.0, "out": 4.0, "continues": "a"}, "take": take, "start": 2.0}
+	var c := {"clip": {"id": "c", "takeId": "t1", "in": 0.0, "out": 2.0}, "take": take, "start": 4.0}
+	shots = Shots.plan([a, b, c], h3)
+	check(shots.size() == 2 and shots[0].pieces.size() == 2 and shots[1].join == "cut", "zip: cenas curtas sem corte são juntadas, corte separa")
+	var cut := Shots.scenes_of(shots[0], [a, b, c])
+	check(cut.size() == 2 and cut[1].start == 2.0 and b.start == 2.0 and cut[1].clip.out == 4.0, "zip: tempos da tomada começam em zero")
+	var data := {"cast": {"e1": {"refs": ["r.png", "../x.png"]}}}
+	check(ProjectFile.ref_paths(data) == ["user://referencias/r.png", "user://referencias/x.png"], "zip: referências ficam na pasta delas")

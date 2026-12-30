@@ -92,6 +92,15 @@ jobs:
         with:
           name: pacote-para-ia
           path: pacote
+      - name: Prova do ZIP por tomadas (grade do modelo, emendas, profundidade e referências)
+        run: |
+          E=~/.local/share/godot/app_userdata/Cenaria/Exportados
+          rm -rf $E
+          xvfb-run -a -s "-screen 0 1400x1100x24" godot --path app --rendering-driver opengl3 --rendering-method gl_compatibility -- --lang pt --shot zip.png raffi zip | tee zip.log
+          grep "PACOTE " zip.log
+          if grep -q "PACOTE FALHA" zip.log; then exit 1; fi
+          grep -q "PACOTE fim" zip.log
+          test "$(grep -c 'PACOTE ok' zip.log)" -ge 9
       - name: Prova do pacote com o renderizador do iPad (Forward Mobile, Vulkan por software)
         run: |
           sudo apt-get install -y -qq mesa-vulkan-drivers > /dev/null

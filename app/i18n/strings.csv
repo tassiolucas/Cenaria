@@ -349,3 +349,35 @@ JOIN_FIRST,A primeira cena não tem anterior,The first scene has no previous one
 CUT_NOW,Cena %d virou um corte em relação à cena %d (mudou: %s),Scene %d is now a cut from scene %d (changed: %s),La escena %d ahora es un corte respecto de la escena %d (cambió: %s)
 DIR_HOWTO_8,"Não faça fade, escurecimento, dissolve nem outro efeito de transição, em nenhuma cena. A imagem continua com a mesma luz até o último quadro.","Do not add fades, darkening, dissolves or any other transition effect, in any scene. The picture keeps the same light up to the last frame.","No hagas fundidos, oscurecimientos, disoluciones ni otro efecto de transición, en ninguna escena. La imagen mantiene la misma luz hasta el último cuadro."
 DIR_CONTINUES,"**Continuação sem corte da cena %d:** o primeiro quadro segue do último quadro da cena %d. Mesma câmera, mesmo enquadramento, tudo no mesmo lugar e com a mesma luz.","**Continues scene %d with no cut:** the first frame follows from the last frame of scene %d. Same camera, same framing, everything in the same place and in the same light.","**Continúa la escena %d sin corte:** el primer cuadro sigue del último cuadro de la escena %d. Misma cámara, mismo encuadre, todo en el mismo lugar y con la misma luz."
+REF_ADD,Anexar referência,Attach reference,Adjuntar referencia
+REF_CLEAR,Tirar,Remove,Quitar
+REF_COUNT,%d imagem(ns) de referência,%d reference image(s),%d imagen(es) de referencia
+REF_NONE,Sem imagem de referência,No reference image,Sin imagen de referencia
+REF_ADDED,Referência anexada,Reference attached,Referencia adjuntada
+RECORD_ZIP,ZIP para a IA: %s,AI ZIP: %s,ZIP para la IA: %s
+ZIP_GENERIC,genérico,generic,genérico
+EXPORT_STEP_ZIP,Montando o ZIP,Building the ZIP,Armando el ZIP
+PKG_TITLE,"Pacote para a IA de vídeo: %s","Video AI package: %s","Paquete para la IA de video: %s"
+PKG_INTRO,"O filme está dividido em %d tomadas. Gere uma por vez, na ordem, a %d fps e %dx%d, e junte no fim.","The film is split into %d shots. Generate one at a time, in order, at %d fps and %dx%d, and join them at the end.","La película está dividida en %d tomas. Genera una por vez, en orden, a %d fps y %dx%d, y únelas al final."
+PKG_RULE_1,"Para cada tomada, leia `prompt.md` e use os arquivos da pasta dela. Este pacote é a única fonte da verdade: não misture outro storyboard.","For each shot, read `prompt.md` and use the files in its folder. This package is the only source of truth: do not mix in another storyboard.","Para cada toma, lee `prompt.md` y usa los archivos de su carpeta. Este paquete es la única fuente de verdad: no mezcles otro storyboard."
+PKG_RULE_2,"O previs é um bloqueio 3D: formas simples marcam posição, tamanho, movimento e câmera. A aparência vem do prompt e de `referencias/`.","The previs is a 3D blocking: simple shapes mark position, size, motion and camera. The look comes from the prompt and from `referencias/`.","El previs es un bloqueo 3D: formas simples marcan posición, tamaño, movimiento y cámara. La apariencia viene del prompt y de `referencias/`."
+PKG_RULE_3,"Gere `frames` quadros e aproveite só os primeiros `use_frames` (os demais repetem o último).","Generate `frames` frames and keep only the first `use_frames` (the rest repeat the last one).","Genera `frames` cuadros y usa solo los primeros `use_frames` (los demás repiten el último)."
+PKG_RULE_4,"Emenda `continue`: a tomada segue o último quadro aproveitado da anterior, sem corte. Emenda `cut`: corte seco.","Join `continue`: the shot follows from the last kept frame of the previous one, with no cut. Join `cut`: hard cut.","Empalme `continue`: la toma sigue del último cuadro usado de la anterior, sin corte. Empalme `cut`: corte seco."
+PKG_RULE_5,"`inicio.jpg` e `fim.jpg` são o primeiro e o último quadro do previs. Para um storyboard, redesenhe cada um com as referências, sempre a partir do previs e nunca de um quadro já gerado.","`inicio.jpg` and `fim.jpg` are the first and last previs frames. For a storyboard, redraw each one with the references, always from the previs and never from an already generated frame.","`inicio.jpg` y `fim.jpg` son el primer y el último cuadro del previs. Para un storyboard, redibuja cada uno con las referencias, siempre desde el previs y nunca desde un cuadro ya generado."
+PKG_RULE_6,"Só existe o que está no elenco da tomada. Respeite a lista negativa.","Only what is in the shot cast exists. Respect the negative list.","Solo existe lo que está en el elenco de la toma. Respeta la lista negativa."
+PKG_RULE_7,"Não faça fade, escurecimento nem outro efeito de transição.","No fades, darkening or other transition effects.","No hagas fundidos, oscurecimientos ni otro efecto de transición."
+PKG_FILES,Arquivos,Files,Archivos
+PKG_FILE_1,"`pacote.json`: índice das tomadas, perfil do modelo, referências e cores das máscaras.","`pacote.json`: shot index, model profile, references and mask colors.","`pacote.json`: índice de tomas, perfil del modelo, referencias y colores de las máscaras."
+PKG_FILE_2,"`tomadas/NN/previs.mp4`: o bloqueio 3D do trecho.","`tomadas/NN/previs.mp4`: the 3D blocking of the shot.","`tomadas/NN/previs.mp4`: el bloqueo 3D del tramo."
+PKG_FILE_3,"`tomadas/NN/profundidade.mp4`: profundidade da cena 3D em disparidade (branco perto), para controle de profundidade.","`tomadas/NN/profundidade.mp4`: depth of the 3D scene as disparity (white is near), for depth control.","`tomadas/NN/profundidade.mp4`: profundidad de la escena 3D en disparidad (blanco cerca), para control de profundidad."
+PKG_FILE_4,"`tomadas/NN/mascaras.mp4`: uma cor chapada por elemento.","`tomadas/NN/mascaras.mp4`: one flat color per element.","`tomadas/NN/mascaras.mp4`: un color plano por elemento."
+PKG_FILE_5,"`referencias/`: a aparência de cada personagem e objeto.","`referencias/`: the look of each character and object.","`referencias/`: la apariencia de cada personaje y objeto."
+PKG_FILE_6,"`filme/`: o previs inteiro, o roteiro completo, os dados e a câmera quadro a quadro.","`filme/`: the whole previs, the full script, the data and the per-frame camera.","`filme/`: el previs completo, el guion entero, los datos y la cámara cuadro a cuadro."
+PKG_SHOTS,Tomadas,Shots,Tomas
+PKG_SHOT,Tomada %d,Shot %d,Toma %d
+PKG_FRAMES,aproveitar %d de %d quadros,keep %d of %d frames,usar %d de %d cuadros
+PKG_JOIN_start,primeira tomada do filme,first shot of the film,primera toma de la película
+PKG_JOIN_cut,corte seco em relação à anterior,hard cut from the previous one,corte seco respecto de la anterior
+PKG_JOIN_continue,"continua a anterior sem corte","continues the previous one with no cut","continúa la anterior sin corte"
+PKG_CAST,Em quadro,In frame,En cuadro
+PKG_REF,(referência: %s),(reference: %s),(referencia: %s)
