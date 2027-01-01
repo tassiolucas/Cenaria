@@ -24,6 +24,10 @@ public:
 	/// Segredos no Keychain, só neste aparelho. Texto vazio apaga. Devolve "" ou o erro.
 	String secret_set(const String &p_name, const String &p_value);
 	String secret_get(const String &p_name);
+	/// Seletor de arquivos do iPad (app Arquivos e nuvens). pick_file emite file_picked(path) com uma
+	/// cópia temporária ("" se cancelar); export_file grava uma cópia onde a pessoa escolher e emite file_exported(ok).
+	void pick_file();
+	void export_file(const String &p_path);
 
 	~CenariaVideo();
 };

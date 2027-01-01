@@ -19,11 +19,20 @@ Um zip com `project.json` (o mesmo JSON do projeto em uso) e `assets/<arquivo>.g
 que o projeto referencia. Ao abrir, o app valida o JSON antes de trocar o projeto e só extrai de
 `assets/` arquivos `.glb`/`.gltf` de nome simples, sem sobrescrever modelo que já exista.
 
-Para levar um projeto para outro aparelho: copie o `.cenaria` para a pasta `Projetos` de lá e use
-**Abrir projeto** no menu. Abrir um projeto entra no histórico: Desfazer volta ao anterior.
+## Continuar em outro aparelho
+
+O mesmo `.cenaria` abre no iPad, no Windows e no Android. No menu, **Exportar projeto…** grava o
+arquivo onde você escolher (iCloud Drive, Google Drive, OneDrive, pendrive, Downloads) e
+**Importar projeto…** traz de lá, guarda uma cópia na pasta `Projetos` e abre. Abrir um projeto entra
+no histórico: Desfazer volta ao anterior.
+
+No iPad o seletor de arquivos é do plugin nativo (`native/ios`); no Windows e no Android é o do Godot.
+No Windows os arquivos do app ficam em `%APPDATA%\Godot\app_userdata\Cenaria`.
+
+A chave da API, o modelo do chat e o conector ficam no aparelho e não vão dentro do arquivo.
 
 ## Regras
 
 - A abertura do app nunca grava no projeto em uso. Se o arquivo não puder ser lido, o app avisa,
-  abre o exemplo e a cópia automática continua na pasta.
+  abre um projeto novo e a cópia automática continua na pasta.
 - Uma cópia automática nunca é gravada por cima de outra.
