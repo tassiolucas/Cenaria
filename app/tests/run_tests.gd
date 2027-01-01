@@ -457,8 +457,28 @@ func _initialize() -> void:
 	check(Continuity.jumps(split, 1).is_empty() and Continuity.sync(split).is_empty(), "continuidade: cena cortada em duas já é contínua")
 
 	_test_zip_plan()
+	_test_data_migration()
 	print("%d falha(s)" % failures)
 	quit(1 if failures > 0 else 0)
+
+
+func _test_data_migration() -> void:
+	var root := "user://teste-mudanca"
+	var from := root.path_join("antiga")
+	var to := root.path_join("nova")
+	for d in [from.path_join("Projetos"), from.path_join("logs"), to.path_join("Projetos")]:
+		DirAccess.make_dir_recursive_absolute(d)
+	var files := {from + "/Projetos/a.cenaria": "a", from + "/Projetos/b.cenaria": "velho", to + "/Projetos/b.cenaria": "novo",
+		from + "/settings.cfg": "s", from + "/logs/x.log": "x"}
+	for f in files:
+		FileAccess.open(f, FileAccess.WRITE).store_string(files[f])
+	load("res://scripts/core/data_migration.gd").move(from, to)
+	check(FileAccess.get_file_as_string(to + "/Projetos/a.cenaria") == "a" and FileAccess.get_file_as_string(to + "/settings.cfg") == "s", "pasta antiga: projetos e ajustes vão para a nova")
+	check(FileAccess.get_file_as_string(to + "/Projetos/b.cenaria") == "novo" and FileAccess.get_file_as_string(from + "/Projetos/b.cenaria") == "velho", "pasta antiga: nada é sobrescrito")
+	check(not FileAccess.file_exists(to + "/logs/x.log"), "pasta antiga: logs ficam para trás")
+	for f in [from + "/Projetos/b.cenaria", from + "/logs/x.log", to + "/Projetos/a.cenaria", to + "/Projetos/b.cenaria", to + "/settings.cfg",
+			from + "/Projetos", from + "/logs", to + "/Projetos", from, to, root]:
+		DirAccess.remove_absolute(f)
 
 
 func _test_zip_plan() -> void:

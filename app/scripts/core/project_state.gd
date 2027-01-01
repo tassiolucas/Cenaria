@@ -12,6 +12,11 @@ var current_scene_id := ""
 var current_take_id := ""
 
 
+func _init() -> void:
+	# roda antes de qualquer leitura de user:// (este é o primeiro nó do app)
+	DataMigration.run()
+
+
 func _ready() -> void:
 	if data.is_empty():
 		new_project("Projeto sem título")
