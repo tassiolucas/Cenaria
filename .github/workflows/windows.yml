@@ -4,7 +4,7 @@ name: windows
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**.md", ".github/workflows/ios-testflight.yml", "native/**"]
+    paths-ignore: ["docs/**", "**.md", ".github/workflows/ios-testflight.yml", ".github/workflows/android.yml", ".github/workflows/ios-plugin.yml", "native/**"]
   workflow_dispatch:
 env:
   GODOT_VERSION: "4.8"

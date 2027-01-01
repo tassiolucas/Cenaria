@@ -1,0 +1,95 @@
+name: android
+# APK para tablet Android, instalado direto (fora da loja). O APK fica como artefato do run.
+# Na main, é assinado sempre com a mesma chave, para a atualização instalar por cima sem apagar os
+# projetos: a chave fica cifrada na branch 'assinatura-android' (senha derivada da chave da API da
+# Apple, como o certificado do iPad). Nos pull requests, usa uma chave descartável, só para provar o build.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md", ".github/workflows/windows.yml", ".github/workflows/ios-testflight.yml", "installer/**", "conector/**", "native/ios/**"]
+  pull_request:
+    paths: ["app/**", "native/android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+env:
+  GODOT_VERSION: "4.8"
+permissions:
+  contents: write
+jobs:
+  testes:
+    # no pull request os testes já rodam pelo workflow 'tests'
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/tests.yml
+  apk:
+    needs: testes
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Godot e modelos de exportação do Android
+        run: |
+          curl -sL -o godot.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          unzip -q godot.zip && sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          curl -sL -o templates.tpz https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          T=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p $T
+          unzip -q -j templates.tpz "templates/android_source.zip" "templates/android_release.apk" "templates/android_debug.apk" "templates/version.txt" -d $T
+          rm templates.tpz
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > ~/.config/godot/editor_settings-${GODOT_VERSION}.tres
+      - name: Chave de assinatura
+        env:
+          ASC_KEY_P8: ${{ github.event_name != 'pull_request' && secrets.ASC_KEY_P8 || '' }}
+        run: |
+          set -eo pipefail
+          umask 077
+          KS="$RUNNER_TEMP/cenaria.keystore"
+          new_key() { keytool -genkeypair -keystore "$KS" -storetype pkcs12 -alias cenaria -keyalg RSA -keysize 2048 -validity 10000 -storepass "$1" -keypass "$1" -dname "CN=Cenaria"; }
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            PASS=$(openssl rand -hex 24); echo "::add-mask::$PASS"
+            new_key "$PASS"
+          else
+            test -n "$ASC_KEY_P8" || { echo "segredo ASC_KEY_P8 ausente"; exit 1; }
+            PASS=$(printf 'android:%s' "$ASC_KEY_P8" | sha256sum | cut -c1-48); echo "::add-mask::$PASS"
+            if git ls-remote --exit-code origin refs/heads/assinatura-android >/dev/null; then
+              git fetch -q origin assinatura-android
+              git show FETCH_HEAD:cenaria.keystore.enc | openssl enc -d -aes-256-cbc -pbkdf2 -pass "pass:$PASS" -out "$KS"
+            else
+              new_key "$PASS"
+              D="$RUNNER_TEMP/repo" && mkdir "$D"
+              openssl enc -aes-256-cbc -pbkdf2 -salt -pass "pass:$PASS" -in "$KS" -out "$D/cenaria.keystore.enc"
+              cd "$D"
+              printf 'Chave de assinatura do APK do Cenaria, cifrada; só o CI abre. Não apague: sem ela o app não atualiza por cima.\n' > README.md
+              git init -q -b assinatura-android && git config user.name ci && git config user.email ci@users.noreply.github.com
+              git add -A && git commit -qm "chave de assinatura do Android"
+              # sem -f: nunca troca uma chave que já existe
+              git push -q "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:assinatura-android
+            fi
+          fi
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$KS" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=cenaria" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+      - name: Exportar APK
+        run: |
+          set -o pipefail
+          sed -i "s/const LABEL := \"dev\"/const LABEL := \"Android build ${{ github.run_number }}\"/" app/scripts/core/build_info.gd
+          sed -i "s/^version\/code=1$/version\/code=${{ github.run_number }}/" app/export_presets.cfg
+          mkdir -p build
+          godot --headless --path app --import || true
+          godot --headless --path app --install-android-build-template --export-release "Android" ../build/cenaria.apk 2>&1 | tee export.log
+          test -s build/cenaria.apk
+          mv build/cenaria.apk Cenaria-${{ github.run_number }}.apk
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs Cenaria-*.apk | head -3
+          "$BT/aapt2" dump badging Cenaria-*.apk | grep -E "^package|sdkVersion|uses-permission"
+          unzip -l Cenaria-*.apk | grep -i "\.so$"
+          rm -f "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cenaria-android-${{ github.run_number }}
+          path: Cenaria-*.apk
+          compression-level: 0

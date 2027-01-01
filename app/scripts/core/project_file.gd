@@ -135,6 +135,48 @@ static func unpack(path: String) -> Dictionary:
 	return {"error": "", "json": text}
 
 
+static func copy_file(from: String, to: String) -> bool:
+	var bytes := FileAccess.get_file_as_bytes(from)
+	if bytes.is_empty():
+		return false
+	var f := FileAccess.open(to, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_buffer(bytes)
+	var ok := f.get_error() == OK
+	f.close()
+	return ok
+
+
+## Copia um projeto vindo de fora (caminho ou content:// do Android) para a pasta Projetos, com um
+## nome legível e sem gravar por cima de nada. Devolve {"error", "path"}.
+static func import_file(source: String) -> Dictionary:
+	var bytes := FileAccess.get_file_as_bytes(source)
+	if bytes.is_empty():
+		return {"error": "não consegui ler o arquivo", "path": ""}
+	# zip começa com "PK"; um projeto em JSON, com "{"
+	var ext := "json" if bytes[0] == "{".unicode_at(0) else EXT
+	DirAccess.make_dir_recursive_absolute(DIR)
+	var tmp := DIR + "/.importando." + ext
+	if not copy_file(source, tmp):
+		return {"error": "não consegui gravar o arquivo", "path": ""}
+	var r := unpack(tmp)
+	var data = JSON.parse_string(r.json) if r.error == "" else null
+	if typeof(data) != TYPE_DICTIONARY:
+		DirAccess.remove_absolute(tmp)
+		return {"error": r.error if r.error != "" else "não é um arquivo de projeto do Cenaria", "path": ""}
+	var base := "%s %s" % [safe_name(String(data.get("name", ""))), stamp()]
+	var dest := "%s/%s.%s" % [DIR, base, ext]
+	var n := 2
+	while FileAccess.file_exists(dest):
+		dest = "%s/%s (%d).%s" % [DIR, base, n, ext]
+		n += 1
+	if DirAccess.rename_absolute(tmp, dest) != OK:
+		DirAccess.remove_absolute(tmp)
+		return {"error": "não consegui gravar o arquivo", "path": ""}
+	return {"error": "", "path": dest}
+
+
 ## Cópia automática do arquivo de trabalho, byte a byte (vale mesmo se o app não conseguir ler o projeto).
 ## Não repete se nada mudou desde a última; guarda as mais recentes. Devolve o caminho da cópia.
 static func backup(working_path: String) -> String:

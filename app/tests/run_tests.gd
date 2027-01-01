@@ -266,6 +266,17 @@ func _initialize() -> void:
 	var b2 := ProjectFile.backup(work)
 	check(b2 != b1 and FileAccess.get_file_as_string(b1) == "{ projeto pela metade" and FileAccess.get_file_as_string(b2) == "{ outra versão", "cópia automática: no mesmo minuto, a nova não apaga a anterior")
 	DirAccess.remove_absolute(b2)
+	# levar para outro aparelho: exportar é uma cópia byte a byte; importar vai para a pasta Projetos
+	var away := tmp + "/exportado.cenaria"
+	check(ProjectFile.copy_file(pf, away) and FileAccess.get_file_as_bytes(away) == FileAccess.get_file_as_bytes(pf), "importar: exportar copia o arquivo inteiro")
+	var im1 := ProjectFile.import_file(away)
+	var im2 := ProjectFile.import_file(away)
+	check(im1.error == "" and im2.error == "" and im1.path != im2.path and im1.path.begins_with(ProjectFile.DIR + "/"), "importar: vai para a pasta Projetos sem gravar por cima")
+	var count := DirAccess.get_files_at(ProjectFile.DIR).size()
+	check(ProjectFile.import_file(tmp + "/lixo.cenaria").error != "" and ProjectFile.import_file(tmp + "/nao_existe").error != ""
+		and DirAccess.get_files_at(ProjectFile.DIR).size() == count, "importar: recusa o que não é projeto e não deixa sobra")
+	for p in [away, im1.path, im2.path]:
+		DirAccess.remove_absolute(p)
 	for f in ["a.cenaria", "ruim.cenaria", "lixo.cenaria", "atual.json"]:
 		DirAccess.remove_absolute(tmp + "/" + f)
 	DirAccess.remove_absolute(b1)
