@@ -12,6 +12,7 @@ Plano completo: [Cenaria — plano do app](https://claude.ai/artifact/KFvRgVmmcU
 | `app/scripts/io` | importação genérica de `.glb` em tempo de execução |
 | `app/scripts/scene` | câmera em caminho, lentes |
 | `app/scripts/recording` | gravação quadro a quadro (nativo ou sequência de PNG) |
+| `.github/workflows` | testes e builds: TestFlight (iPad), instalador (Windows) e APK (Android) |
 | `app/i18n` | textos em português, inglês e espanhol |
 | `native/ios`, `native/android` | plugins de vídeo (AVFoundation, MediaCodec) |
 | `server/` | serviços do SpaceCloud (gateway, IA, Blender, ComfyUI) |

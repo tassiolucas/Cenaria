@@ -4,6 +4,8 @@
 #import <CoreVideo/CoreVideo.h>
 #import <Photos/Photos.h>
 #import <Security/Security.h>
+#import <UIKit/UIKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
@@ -34,6 +36,73 @@ static CenariaVideoWriter *W(void *p) {
 	return (__bridge CenariaVideoWriter *)p;
 }
 
+@interface CenariaPickerDelegate : NSObject <UIDocumentPickerDelegate>
+@property(nonatomic) CenariaVideo *owner;
+@property(nonatomic) BOOL exporting;
+@end
+
+@implementation CenariaPickerDelegate
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+	if (self.exporting) {
+		self.owner->call_deferred("emit_signal", "file_exported", urls.count > 0);
+	} else {
+		self.owner->call_deferred("emit_signal", "file_picked", from_ns(urls.firstObject.path));
+	}
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+	if (self.exporting) {
+		self.owner->call_deferred("emit_signal", "file_exported", false);
+	} else {
+		self.owner->call_deferred("emit_signal", "file_picked", String());
+	}
+}
+@end
+
+// o seletor só guarda uma referência fraca para o delegate
+static CenariaPickerDelegate *picker_delegate = nil;
+
+static void present_picker(UIDocumentPickerViewController *picker, CenariaVideo *owner, BOOL exporting) {
+	picker_delegate = [[CenariaPickerDelegate alloc] init];
+	picker_delegate.owner = owner;
+	picker_delegate.exporting = exporting;
+	picker.delegate = picker_delegate;
+	UIWindow *window = nil;
+	for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+		if ([scene isKindOfClass:UIWindowScene.class]) {
+			for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+				if (!window || w.isKeyWindow) {
+					window = w;
+				}
+			}
+		}
+	}
+	if (!window) {
+		window = UIApplication.sharedApplication.delegate.window;
+	}
+	UIViewController *top = window.rootViewController;
+	while (top.presentedViewController) {
+		top = top.presentedViewController;
+	}
+	[top presentViewController:picker animated:YES completion:nil];
+}
+
+void CenariaVideo::pick_file() {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		// .cenaria não é um tipo registrado: aceita qualquer arquivo e o app confere o conteúdo
+		UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[ UTTypeItem ] asCopy:YES];
+		present_picker(picker, this, NO);
+	});
+}
+
+void CenariaVideo::export_file(const String &p_path) {
+	NSURL *url = [NSURL fileURLWithPath:to_ns(p_path)];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForExportingURLs:@[ url ] asCopy:YES];
+		present_picker(picker, this, YES);
+	});
+}
+
 void CenariaVideo::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("begin", "path", "width", "height", "fps", "bitrate"), &CenariaVideo::begin);
 	ClassDB::bind_method(D_METHOD("add_frame", "rgba", "index"), &CenariaVideo::add_frame);
@@ -42,6 +111,10 @@ void CenariaVideo::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("secret_set", "name", "value"), &CenariaVideo::secret_set);
 	ClassDB::bind_method(D_METHOD("secret_get", "name"), &CenariaVideo::secret_get);
 	ADD_SIGNAL(MethodInfo("gallery_saved", PropertyInfo(Variant::STRING, "error")));
+	ClassDB::bind_method(D_METHOD("pick_file"), &CenariaVideo::pick_file);
+	ClassDB::bind_method(D_METHOD("export_file", "path"), &CenariaVideo::export_file);
+	ADD_SIGNAL(MethodInfo("file_picked", PropertyInfo(Variant::STRING, "path")));
+	ADD_SIGNAL(MethodInfo("file_exported", PropertyInfo(Variant::BOOL, "ok")));
 }
 
 CenariaVideo::~CenariaVideo() {

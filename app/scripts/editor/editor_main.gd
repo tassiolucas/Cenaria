@@ -197,8 +197,8 @@ func _ready() -> void:
 		var copied := ProjectFile.backup(SAVE_PATH)
 		var err := Project.load_from(SAVE_PATH)
 		if err != "":
-			# primeira vez (sem projeto salvo): abre a cena do Raffi no píer
-			SampleRaffi.build()
+			# primeira vez (sem projeto salvo) ou arquivo ilegível: começa num projeto novo, vazio
+			_blank_project()
 			if FileAccess.file_exists(SAVE_PATH):
 				load_error = tr("LOAD_FAILED") % copied.get_file()
 	_rebuild_all()
@@ -394,12 +394,12 @@ func _build_top_bar() -> Control:
 	main_menu = pm
 	pm.add_theme_font_size_override("font_size", 19)
 	pm.add_item(tr("MENU_NEW_PROJECT"), 0)
-	pm.add_item(tr("MENU_RAFFI"), 3)
-	pm.add_item(tr("MENU_DEMO"), 1)
 	pm.add_separator()
 	pm.add_item(tr("MENU_SAVE"), 2)
 	pm.add_item(tr("MENU_SAVE_COPY"), 6)
 	pm.add_item(tr("MENU_OPEN"), 7)
+	pm.add_item(tr("MENU_EXPORT"), 11)
+	pm.add_item(tr("MENU_IMPORT_PROJECT"), 12)
 	pm.add_separator()
 	pm.add_check_item(tr("MENU_MONITOR"), 4)
 	pm.set_item_checked(pm.get_item_index(4), pip_enabled)
@@ -1154,17 +1154,24 @@ func _on_main_menu(id: int) -> void:
 		7:
 			_open_projects()
 			return
+		11:
+			_export_project()
+			return
+		12:
+			_import_project()
+			return
 		0:
-			Project.new_project(tr("UNTITLED"))
-			Project.current_take().duration = 5.0
-			var cam := Project.add_element({"kind": "camera", "title": tr("CAMERA") + " A", "props": {"lens": 35.0}})
-			_look(cam, Vector3(0, 1.6, 5), Vector3(0, 1, 0))
-			Project.current_take().activeCameraId = cam.id
-		1:
-			load_demo()
-		3:
-			SampleRaffi.build()
+			_blank_project()
 	_project_swapped()
+
+
+## Projeto novo: só uma câmera, sem objetos.
+func _blank_project() -> void:
+	Project.new_project(tr("UNTITLED"))
+	Project.current_take().duration = 5.0
+	var cam := Project.add_element({"kind": "camera", "title": tr("CAMERA") + " A", "props": {"lens": 35.0}})
+	_look(cam, Vector3(0, 1.6, 5), Vector3(0, 1, 0))
+	Project.current_take().activeCameraId = cam.id
 
 
 ## Trocou de projeto: dá para voltar ao anterior com Desfazer.
@@ -1199,6 +1206,99 @@ func _save_copy() -> String:
 	return path if err == "" else ""
 
 
+# Levar o projeto para outro aparelho: exportar grava o .cenaria onde a pessoa escolher (nuvem,
+# pendrive, Downloads) e importar traz de qualquer lugar. No iPad o seletor de arquivos vem do
+# plugin nativo; no Windows e no Android, do próprio Godot (no Android o caminho é um content://).
+
+func _export_project() -> void:
+	var local := _save_copy()
+	if local == "":
+		return
+	if project_panel != null:
+		project_panel.hide()
+	var plugin := _file_plugin()
+	if plugin != null:
+		plugin.export_file(ProjectSettings.globalize_path(local))
+		return
+	_pick_file(tr("MENU_EXPORT"), true, local.get_file(), func(dest): _write_export(local, dest))
+
+
+func _write_export(local: String, dest: String) -> bool:
+	if not dest.begins_with("content://") and dest.get_extension().to_lower() != ProjectFile.EXT:
+		dest += "." + ProjectFile.EXT
+	var ok := ProjectFile.copy_file(local, dest)
+	_toast(tr("EXPORT_DONE") if ok else tr("SAVE_FAILED"))
+	return ok
+
+
+func _import_project() -> void:
+	if project_panel != null:
+		project_panel.hide()
+	var plugin := _file_plugin()
+	if plugin != null:
+		plugin.pick_file()
+		return
+	_pick_file(tr("MENU_IMPORT_PROJECT"), false, "", _import_project_file)
+
+
+## Traz o arquivo para a pasta Projetos e abre. Se não for um projeto, nada muda e nada fica.
+func _import_project_file(source: String) -> String:
+	var r := ProjectFile.import_file(source)
+	if r.error != "":
+		_toast(tr("OPEN_FAILED") % r.error)
+		return r.error
+	var err := _open_project_file(r.path)
+	if err != "":
+		DirAccess.remove_absolute(r.path)
+	return err
+
+
+## O plugin nativo do iPad, quando existe (o Godot não tem seletor de arquivos do sistema no iOS).
+func _file_plugin() -> Object:
+	if not Engine.has_singleton("CenariaVideo"):
+		return null
+	var plugin := Engine.get_singleton("CenariaVideo")
+	if not plugin.has_method("pick_file"):
+		return null
+	if not plugin.is_connected("file_picked", _on_file_picked):
+		plugin.connect("file_picked", _on_file_picked)
+		plugin.connect("file_exported", _on_file_exported)
+	return plugin
+
+
+func _on_file_picked(path: String) -> void:
+	if path != "":
+		_import_project_file(path)
+		# é uma cópia temporária feita pelo sistema
+		DirAccess.remove_absolute(path)
+
+
+func _on_file_exported(ok: bool) -> void:
+	if ok:
+		_toast(tr("EXPORT_DONE"))
+
+
+func _pick_file(title: String, save: bool, file_name: String, done: Callable) -> void:
+	# no Android o filtro é por tipo MIME, e .cenaria não tem um: sem filtro, o arquivo aparece
+	var filters := PackedStringArray() if OS.has_feature("android") else PackedStringArray(["*.%s ; Cenaria" % ProjectFile.EXT])
+	if DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
+		DisplayServer.file_dialog_show(title, "", file_name, false,
+			DisplayServer.FILE_DIALOG_MODE_SAVE_FILE if save else DisplayServer.FILE_DIALOG_MODE_OPEN_FILE, filters,
+			func(ok: bool, paths: PackedStringArray, _f: int): if ok and not paths.is_empty(): done.call_deferred(paths[0]))
+		return
+	var fd := FileDialog.new()
+	fd.title = title
+	fd.file_mode = FileDialog.FILE_MODE_SAVE_FILE if save else FileDialog.FILE_MODE_OPEN_FILE
+	fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.filters = filters
+	fd.current_file = file_name
+	fd.size = Vector2i(900, 650)
+	fd.file_selected.connect(func(p): done.call(p); fd.queue_free())
+	fd.canceled.connect(fd.queue_free)
+	add_child(fd)
+	fd.popup_centered()
+
+
 func _open_projects() -> void:
 	if project_panel == null:
 		project_panel = PopupPanel.new()
@@ -1228,6 +1328,8 @@ func _open_projects() -> void:
 		sc.add_child(project_list)
 		v.add_child(sc)
 		v.add_child(_ibtn("copy", tr("MENU_SAVE_COPY"), func(): _save_copy(); _fill_projects()))
+		v.add_child(_ibtn("folder", tr("MENU_EXPORT"), _export_project))
+		v.add_child(_ibtn("folder", tr("MENU_IMPORT_PROJECT"), _import_project))
 		project_panel.add_child(v)
 		add_child(project_panel)
 	_fill_projects()
@@ -4722,6 +4824,17 @@ func _ux_checks() -> void:
 	_ux(history.steps[history.index].label[0] == "HIST_PROJECT", "arquivo: abrir projeto aparece no histórico como Abrir")
 	_undo()
 	_ux(_ux_el("Barco").color == "#123456", "arquivo: Desfazer volta ao projeto que estava aberto antes")
+	# outro aparelho: exportar para uma pasta qualquer e importar de lá
+	var away := "user://exportado-teste"
+	_ux(_write_export(copy_path, away) and FileAccess.file_exists(away + ".cenaria"), "arquivo: exportar grava o .cenaria na pasta escolhida")
+	var before := ProjectFile.list().filter(func(f): return not f.auto).map(func(f): return f.path)
+	var imp_err := _import_project_file(away + ".cenaria")
+	var imported := ProjectFile.list().filter(func(f): return not f.auto and not f.path in before)
+	_ux(imp_err == "" and imported.size() == 1 and _ux_el("Barco").color == cor0, "arquivo: importar abre o projeto e guarda uma cópia em Projetos")
+	_undo()
+	DirAccess.remove_absolute(away + ".cenaria")
+	for f in imported:
+		DirAccess.remove_absolute(f.path)
 	DirAccess.remove_absolute(bad)
 	DirAccess.remove_absolute(copy_path)
 
