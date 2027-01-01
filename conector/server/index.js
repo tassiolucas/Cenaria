@@ -18,7 +18,10 @@ function infoPath() {
   const base = process.platform === "win32" ? process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming")
     : process.platform === "darwin" ? path.join(os.homedir(), "Library", "Application Support")
     : process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
-  return path.join(base, process.platform === "linux" ? "godot" : "Godot", "app_userdata", "Cenaria", "conector.json");
+  const old = path.join(base, process.platform === "linux" ? "godot" : "Godot", "app_userdata", "Cenaria", "conector.json");
+  // no Windows o app usa %APPDATA%\Cenaria; versões anteriores usavam a pasta antiga
+  const current = path.join(base, "Cenaria", "conector.json");
+  return process.platform === "win32" && fs.existsSync(current) ? current : old;
 }
 
 const OFF = "O Cenaria não está aberto ou o controle está desligado. Peça para a pessoa abrir o Cenaria e marcar, no menu Cenaria, \"Deixar o Claude Desktop controlar\".";
