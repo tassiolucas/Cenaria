@@ -60,6 +60,8 @@ var nav_pan := false
 var nav_zoom_dir := 0
 var pan_button: Button
 var project_panel: PopupPanel
+var corrections: CorrectionPanel
+var picking_video := false   # o seletor do iPad devolve projetos e vídeos pelo mesmo sinal
 var load_error := ""
 # anotações para a IA, roteiro e exportação
 signal export_finished(dir: String, error: String)
@@ -73,6 +75,7 @@ var control: ControlServer
 var remote: RemoteControl
 const NOTE_COLOR := Color("#7fd1ff")
 const CAPTION_SECONDS := 2.5   # quanto tempo o comentário de um keyframe fica na tela
+const FIX_MENU := 100         # item "Correções do vídeo" do menu Gravar
 const ZIP_MENU := 10          # ids do menu Gravar a partir daqui: ZIP para a IA, um por perfil de modelo
 const DEPTH_NEAR := 0.5        # metros: daqui para perto, a profundidade é branca
 const MAX_STILLS := 48
@@ -440,6 +443,10 @@ func _build_top_bar() -> Control:
 	chat_button = _ibtn("sparkle", "Claude", _toggle_chat, true, Icons.YELLOW)
 	h.add_child(chat_button)
 	h.add_child(_ibtn("script", tr("SCRIPT_BUTTON"), _open_script))
+	# só o ícone: a barra não tem largura para mais um rótulo no iPad (também está no menu Gravar)
+	var fix := _ibtn("fix", "", _open_corrections)
+	fix.tooltip_text = tr("FIX_TITLE")
+	h.add_child(fix)
 	view_button = _ibtn("camera", tr("VIEW_CAMERA"), _toggle_view, true)
 	h.add_child(view_button)
 	var asp := OptionButton.new()
@@ -464,6 +471,8 @@ func _build_top_bar() -> Control:
 	var profiles := Shots.profiles()
 	for i in profiles.size():
 		rec.get_popup().add_item(tr("RECORD_ZIP") % (profiles[i].name if profiles[i].name != "" else tr("ZIP_GENERIC")), ZIP_MENU + i)
+	rec.get_popup().add_separator()
+	rec.get_popup().add_item(tr("FIX_TITLE") + "…", FIX_MENU)
 	rec.get_popup().id_pressed.connect(_on_record_menu)
 	record_button = rec
 	record_button.add_theme_color_override("font_color", Color("#ff6b6b"))
@@ -983,13 +992,15 @@ func _history_apply(step: Dictionary, message: String) -> void:
 	_rebuild_all()
 	save_timer.start()
 	_refresh_history_buttons()
+	if corrections != null and corrections.visible:
+		corrections.reload()
 	_toast(message)
 
 
 ## No computador (ou com teclado no tablet) o editor inteiro responde ao teclado. Os campos de
 ## texto ficam com as teclas enquanto têm o foco; aqui só chega o que ninguém usou.
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not event.pressed or recorder.recording or exporting:
+	if not event.pressed or recorder.recording or exporting or (corrections != null and corrections.visible):
 		return
 	if _shortcut(event):
 		get_viewport().set_input_as_handled()
@@ -1236,6 +1247,7 @@ func _import_project() -> void:
 		project_panel.hide()
 	var plugin := _file_plugin()
 	if plugin != null:
+		picking_video = false
 		plugin.pick_file()
 		return
 	_pick_file(tr("MENU_IMPORT_PROJECT"), false, "", _import_project_file)
@@ -1267,8 +1279,13 @@ func _file_plugin() -> Object:
 
 
 func _on_file_picked(path: String) -> void:
+	var video := picking_video
+	picking_video = false
 	if path != "":
-		_import_project_file(path)
+		if video:
+			await _import_video(path)
+		else:
+			_import_project_file(path)
 		# é uma cópia temporária feita pelo sistema
 		DirAccess.remove_absolute(path)
 
@@ -1278,9 +1295,9 @@ func _on_file_exported(ok: bool) -> void:
 		_toast(tr("EXPORT_DONE"))
 
 
-func _pick_file(title: String, save: bool, file_name: String, done: Callable) -> void:
+func _pick_file(title: String, save: bool, file_name: String, done: Callable, filter := "*.cenaria ; Cenaria") -> void:
 	# no Android o filtro é por tipo MIME, e .cenaria não tem um: sem filtro, o arquivo aparece
-	var filters := PackedStringArray() if OS.has_feature("android") else PackedStringArray(["*.%s ; Cenaria" % ProjectFile.EXT])
+	var filters := PackedStringArray() if OS.has_feature("android") else PackedStringArray([filter])
 	if DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
 		DisplayServer.file_dialog_show(title, "", file_name, false,
 			DisplayServer.FILE_DIALOG_MODE_SAVE_FILE if save else DisplayServer.FILE_DIALOG_MODE_OPEN_FILE, filters,
@@ -2028,6 +2045,9 @@ func _seq_apply(t: float) -> void:
 
 
 func _on_record_menu(id: int) -> void:
+	if id == FIX_MENU:
+		_open_corrections()
+		return
 	if id >= ZIP_MENU:
 		_export_zip(Shots.profiles()[id - ZIP_MENU])
 		return
@@ -3752,6 +3772,148 @@ func _export(scope: String, guides: bool) -> void:
 		get_tree().quit(0 if err == "" else 1)
 
 
+# ---------------------------------------------------------------- correções do vídeo gerado
+
+func _open_corrections() -> void:
+	if recorder.recording or exporting:
+		return
+	playing = false
+	play_button.icon = Icons.tex("play")
+	if corrections == null:
+		corrections = CorrectionPanel.new(self)
+		corrections.theme = theme
+		add_child(corrections)
+		# os avisos continuam por cima da tela de correções
+		toast_box.reparent(self)
+		move_child(toast_box, -1)
+	_pip_off()
+	caption_box.visible = false
+	corrections.open()
+
+
+## film_t >= 0: a cena 3D abre no instante que estava sendo visto no vídeo.
+func _corrections_closed(film_t: float) -> void:
+	_rebuild_all()
+	if film_t >= 0.0:
+		_film_seek(film_t)
+		_refresh_inspector()
+
+
+func _pick_video() -> void:
+	var plugin := _file_plugin()
+	if plugin != null:
+		picking_video = true
+		plugin.pick_file()
+		return
+	_pick_file(tr("FIX_IMPORT"), false, "", _import_video, "*.mp4, *.mov, *.m4v, *.webm ; Video")
+
+
+## Copia o vídeo para o app e extrai os quadros. Devolve "" ou o erro.
+func _import_video(source: String) -> String:
+	if corrections == null or corrections.busy or exporting:
+		return "busy"
+	var id := Project.uid()
+	var folder := Corrections.DIR + "/" + id
+	DirAccess.make_dir_recursive_absolute(folder)
+	var ext := source.get_extension().to_lower()
+	var local := folder + "/video." + (ext if ext in ["mp4", "mov", "m4v", "webm"] else "mp4")
+	var name := source.get_file()
+	# no Android vem um content:// sem nome legível
+	if source.begins_with("content://"):
+		name = "video.mp4"
+	if not ProjectFile.copy_file(source, local):
+		_toast(tr("FIX_IMPORT_FAILED") % name)
+		return "copy"
+	corrections.busy = true
+	corrections._stop()
+	corrections._refresh_form()
+	corrections.status.text = tr("FIX_READING")
+	var reader := VideoFrames.new()
+	add_child(reader)
+	reader.progress.connect(func(done, total): corrections.status.text = "%s %d%s" % [tr("FIX_READING"), done, "/%d" % total if total > 0 else ""])
+	var err: String = await reader.extract(local, folder + "/quadros", Corrections.REVIEW_FPS, Corrections.REVIEW_EDGE)
+	reader.queue_free()
+	corrections.busy = false
+	var count := VideoFrames.count(folder + "/quadros")
+	var first := Image.load_from_file(VideoFrames.frame_path(folder + "/quadros", 0)) if err == "" and count > 0 else null
+	if first == null:
+		AiPackage.remove_dir(folder)
+		corrections.reload()
+		_toast(tr("FIX_IMPORT_FAILED") % (err if err != "" else name))
+		return err if err != "" else "empty"
+	var old := String(Corrections.video(Project.data).get("id", "")).get_file()
+	Corrections.set_video(Project.data, {"id": id, "name": name, "file": local.get_file(), "duration": snappedf(float(count) / Corrections.REVIEW_FPS, 0.001),
+		"width": first.get_width(), "height": first.get_height()})
+	# o vídeo anterior continua no aparelho: Desfazer volta para ele e para as marcas dele
+	if old != "":
+		print("CORRECOES vídeo anterior guardado em ", old)
+	_changed()
+	corrections.t = 0.0
+	corrections.reload()
+	_toast(tr("FIX_IMPORTED"))
+	return ""
+
+
+## Pacote de correção: o que foi marcado, o quadro com a área e, quando o vídeo bate com o filme
+## 3D, só as tomadas afetadas (previs, profundidade, máscaras e prompt) já com a cena atualizada.
+func _export_corrections(profile: Dictionary) -> void:
+	if corrections == null or corrections.busy or not corrections.has_video() or Corrections.items(Project.data).is_empty():
+		return
+	corrections._stop()
+	corrections.busy = true
+	corrections._refresh_form()
+	var aligned := Corrections.matches(float(Corrections.video(Project.data).duration), _seq_total()) and not Project.active_camera().is_empty()
+	var info := {"frames_dir": corrections.frames_dir(), "video": Corrections.video(Project.data).duplicate(),
+		"round": int(Project.data.corrections.get("round", 1)), "items": Corrections.items(Project.data).duplicate(true), "shots_3d": aligned}
+	# os botões ficam parados até o fim; a prévia 3D sai para não disputar a cena com a gravação
+	corrections.previs_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var t := corrections.t
+	var on_progress := func(f, total): corrections.status.text = "%s %d/%d" % [export_step, f, total]
+	recorder.progress.connect(on_progress)
+	var back_aspect := aspect
+	aspect = Corrections.aspect_of(int(info.video.width), int(info.video.height), aspect)
+	await _export_zip(profile, info)
+	aspect = back_aspect
+	recorder.progress.disconnect(on_progress)
+	corrections.busy = false
+	corrections.t = t
+	corrections.reload()
+	corrections.status.text = status_label.text
+	if FileAccess.file_exists(last_export_dir):
+		_deliver_package(last_export_dir)
+
+
+## No iPad e no Android a pessoa escolhe onde salvar o pacote, para anexar no chat da IA.
+func _deliver_package(path: String) -> void:
+	if "--shot" in OS.get_cmdline_user_args():
+		return
+	var plugin := _file_plugin()
+	if plugin != null:
+		plugin.export_file(ProjectSettings.globalize_path(path))
+	elif OS.has_feature("android"):
+		_pick_file(tr("FIX_EXPORT"), true, path.get_file(), func(dest):
+			_toast(tr("FIX_SAVED") if ProjectFile.copy_file(path, dest) else tr("SAVE_FAILED")), "*.zip ; ZIP")
+
+
+## Imagens do vídeo para cada correção: o quadro limpo e o quadro com a área marcada.
+func _write_correction_frames(dir: String, info: Dictionary) -> bool:
+	var count := VideoFrames.count(info.frames_dir)
+	for n in info.items.size():
+		var item: Dictionary = info.items[n]
+		var at := dir.path_join("correcoes/%02d" % (n + 1))
+		DirAccess.make_dir_recursive_absolute(at)
+		var times := {"quadro": float(item.start)}
+		if float(item.end) > float(item.start):
+			times["quadro_fim"] = float(item.end)
+		for key in times:
+			var frame := Image.load_from_file(VideoFrames.frame_path(info.frames_dir, clampi(int(floor(times[key] * Corrections.REVIEW_FPS + 0.001)), 0, count - 1)))
+			if frame == null or frame.save_jpg(at.path_join(key + ".jpg"), 0.92) != OK:
+				return false
+			if not item.area.is_empty() and Corrections.mark(frame, item.area).save_jpg(at.path_join(key + "_marcado.jpg"), 0.92) != OK:
+				return false
+	return true
+
+
 # ---------------------------------------------------------------- ZIP para a IA, por tomadas
 
 ## Distâncias (m) do ponto mais perto e do mais longe que aparecem na tomada, medidas na imagem.
@@ -3785,10 +3947,12 @@ func _depth_range(sample_fn: Callable, duration: float, undo_srgb: bool, out_siz
 
 ## Um ZIP com o filme dividido em tomadas que o modelo do perfil aceita: de cada uma, o previs, a
 ## profundidade, as máscaras, o primeiro e o último quadro e o prompt; mais as referências e o filme todo.
-func _export_zip(profile: Dictionary) -> void:
+## Com `fix` (ver _export_corrections) sai o pacote de correção: só as tomadas afetadas.
+func _export_zip(profile: Dictionary, fix := {}) -> void:
 	if recorder.recording or exporting:
 		return
-	if Project.active_camera().is_empty():
+	var use_3d: bool = fix.is_empty() or fix.shots_3d
+	if use_3d and Project.active_camera().is_empty():
 		_toast(tr("NO_CAMERA"))
 		return
 	exporting = true
@@ -3802,9 +3966,11 @@ func _export_zip(profile: Dictionary) -> void:
 	var fps := int(profile.fps)
 	var out_size := Shots.size(aspect, profile)
 	var name := "%s_%s" % [ProjectFile.slug(String(Project.data.get("name", ""))), ProjectFile.stamp_compact()]
+	if not fix.is_empty():
+		name = "correcoes-" + name
 	var base := OS.get_user_data_dir().path_join("Exportados")
 	var dir := base.path_join(name)
-	DirAccess.make_dir_recursive_absolute(dir.path_join("filme"))
+	DirAccess.make_dir_recursive_absolute(dir.path_join("filme") if fix.is_empty() else dir)
 	var total := _seq_total()
 	var video := {"file": "previs.mp4", "fps": fps, "frames": int(round(total * fps)), "width": out_size.x, "height": out_size.y, "aspect": aspect}
 	var film := Direction.build(Project.data, scenes, video)
@@ -3831,9 +3997,17 @@ func _export_zip(profile: Dictionary) -> void:
 		"references": refs, "masks": legend, "shots": []}
 
 	film.files = [{"file": "previs.mp4", "what": "video"}, {"file": "direcao.json", "what": "data"}, {"file": "camera.txt", "what": "camera"}]
-	var err: String = await _record_pass(tr("EXPORT_STEP_VIDEO"), _seq_apply, total, dir.path_join("filme/previs.mp4"), out_size, fps)
-	var plan := Shots.plan(scenes, profile)
+	var err := ""
+	if fix.is_empty():
+		err = await _record_pass(tr("EXPORT_STEP_VIDEO"), _seq_apply, total, dir.path_join("filme/previs.mp4"), out_size, fps)
+	var plan := Shots.plan(scenes, profile) if use_3d else []
+	var marked := {}   # tomada → números das correções
+	if not fix.is_empty():
+		marked = Corrections.affected(plan, fix.items)
+		plan = plan.filter(func(s): return marked.has(s.index))
 	var undo_srgb := false
+	var measured := false
+	var done := 0
 	for shot in plan:
 		if err != "":
 			break
@@ -3845,12 +4019,14 @@ func _export_zip(profile: Dictionary) -> void:
 		var from: float = shot.start + 0.00001
 		var sample_fn := func(t): _seq_apply(from + min(t, last))
 		var length: float = (shot.gen_frames - 0.5) / fps
-		var step := " %d/%d" % [shot.index, plan.size()]
+		done += 1
+		var step := " %d/%d" % [done, plan.size()]
 		err = await _record_pass(tr("EXPORT_STEP_VIDEO") + step, sample_fn, length, at.path_join("previs.mp4"), out_size, fps)
 		if err != "":
 			break
 		sample_fn.call(0.0)
-		if shot.index == 1:
+		if not measured:
+			measured = true
 			undo_srgb = await _depth_needs_linear(sample_fn)
 		var span := await _depth_range(sample_fn, last, undo_srgb, out_size)
 		world.set_look("depth", {"near": span.x, "far": span.y, "to_linear": undo_srgb, "disparity": true})
@@ -3870,11 +4046,28 @@ func _export_zip(profile: Dictionary) -> void:
 		var info := {"index": shot.index, "dir": sdir, "join": shot.join, "start": snappedf(shot.start, 0.001), "end": snappedf(shot.end, 0.001),
 			"frames": shot.gen_frames, "use_frames": shot.frames,
 			"depth": {"encoding": "disparity", "near_m": snappedf(span.x, 0.001), "far_m": snappedf(span.y, 0.001)}}
+		var prompt := AiPackage.prompt(doc, info, refs)
+		if not fix.is_empty():
+			info["corrections"] = marked[shot.index]
+			prompt += Corrections.prompt_section(marked[shot.index], fix.items, shot.start)
+			# os quadros do vídeo dos dois lados da tomada, para a emenda com o que não muda
+			var count := VideoFrames.count(fix.frames_dir)
+			var sides := {"video_antes": int(floor(shot.start * Corrections.REVIEW_FPS)) - 1, "video_depois": int(ceil(shot.end * Corrections.REVIEW_FPS))}
+			for key in sides:
+				if sides[key] >= 0 and sides[key] < count:
+					DirAccess.copy_absolute(VideoFrames.frame_path(fix.frames_dir, sides[key]), at.path_join(key + ".jpg"))
 		pack.shots.append(info)
-		if not (_write_text(at.path_join("tomada.json"), JSON.stringify(info, "  ")) and _write_text(at.path_join("prompt.md"), AiPackage.prompt(doc, info, refs))):
+		if not (_write_text(at.path_join("tomada.json"), JSON.stringify(info, "  ")) and _write_text(at.path_join("prompt.md"), prompt)):
 			err = tr("SAVE_FAILED")
 	world.set_look("beauty")
-	if err == "" and not (_write_text(dir.path_join("pacote.json"), JSON.stringify(pack, "  ")) and _write_text(dir.path_join("LEIA-ME.md"), AiPackage.readme(pack))
+	if err == "" and not fix.is_empty():
+		var out := {"format": Corrections.FORMAT, "version": Corrections.VERSION, "project": pack.project, "round": fix.round,
+			"video": fix.video, "profile": profile, "size": pack.size, "aspect": aspect, "references": refs, "masks": legend,
+			"items": fix.items, "shots": pack.shots}
+		if not (_write_correction_frames(dir, fix) and _write_text(dir.path_join("correcoes.json"), JSON.stringify(out, "  "))
+				and _write_text(dir.path_join("LEIA-ME.md"), Corrections.readme(out))):
+			err = tr("SAVE_FAILED")
+	if err == "" and fix.is_empty() and not (_write_text(dir.path_join("pacote.json"), JSON.stringify(pack, "  ")) and _write_text(dir.path_join("LEIA-ME.md"), AiPackage.readme(pack))
 			and _write_text(dir.path_join("filme/direcao.json"), Direction.to_json(film)) and _write_text(dir.path_join("filme/roteiro.md"), Direction.markdown(film))
 			and _write_text(dir.path_join("filme/camera.txt"), Direction.camera_re10k(film))):
 		err = tr("SAVE_FAILED")
@@ -4041,6 +4234,8 @@ func _take_shot(path: String, extra: Array) -> void:
 		profile.merge({"short_edge": 180, "size_multiple": 4, "min_frames": 39, "max_frames": 141}, true)
 		await _export_zip(profile)
 		_zip_checks(last_export_dir)
+	if "correcoes" in extra:
+		await _correction_checks("fora" in extra)
 	if "transicao" in extra:
 		for i in 3:
 			await get_tree().process_frame
@@ -4324,6 +4519,107 @@ func _package2_checks(dir: String) -> void:
 	_pk(boat_px[0] > 20 and boat_px[1] == 0 and in_doc == [true, false], "escondido na segunda cena: some da gravação e do roteiro só ali (%s px)" % [boat_px])
 	_pk(world.look == "beauty" and _clips().size() == 2, "duas cenas: depois de exportar, a cena volta ao normal")
 	print("PACOTE fim")
+
+
+# ---------------------------------------------------------------- prova das correções (desktop/CI)
+# Importa um vídeo com a duração do filme, marca erros pela tela e confere o pacote.
+# Roda com: -- --shot <png> raffi correcoes (precisa do ffmpeg). Com "fora", o vídeo não bate com o filme.
+
+func _ck(ok: bool, what: String) -> void:
+	print(("CORRECAO ok: " if ok else "CORRECAO FALHA: ") + what)
+
+
+func _correction_checks(off: bool) -> void:
+	for i in 3:
+		await get_tree().process_frame
+	_scene_add("after")
+	var seconds := 7.0 if off else _seq_total()
+	var source := OS.get_user_data_dir().path_join("teste-gerado.mp4")
+	var out := []
+	var code := OS.execute(VideoFrames.ffmpeg(), ["-y", "-loglevel", "error", "-f", "lavfi", "-i",
+		"testsrc=size=540x960:rate=24:duration=%.3f" % seconds, "-pix_fmt", "yuv420p", "-c:v", "mpeg4", source], out, true)
+	_ck(code == 0, "vídeo de teste gerado %s" % [out])
+	_open_corrections()
+	var err := await _import_video(source)
+	_ck(err == "" and corrections.has_video() and abs(corrections.duration() - seconds) < 0.2,
+		"vídeo importado: %s, %d quadros, %.2f s" % [err, corrections.frame_count, corrections.duration()])
+	for i in 3:
+		await get_tree().process_frame
+	# marca pela tela: arrasta no quadro, escreve e adiciona
+	corrections.seek(2.0)
+	var r := corrections.picture_rect()
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = r.position + r.size * Vector2(0.2, 0.3)
+	corrections._canvas_input(press)
+	var move := InputEventMouseMotion.new()
+	move.position = r.position + r.size * Vector2(0.6, 0.5)
+	corrections._canvas_input(move)
+	var release := press.duplicate()
+	release.pressed = false
+	release.position = move.position
+	corrections._canvas_input(release)
+	corrections.text_edit.text = "o peixe pula alto demais"
+	corrections.save_item()
+	var list := Corrections.items(Project.data)
+	_ck(list.size() == 1 and list[0].area.size() == 4 and abs(list[0].area[0] - 0.2) < 0.01 and abs(list[0].area[2] - 0.4) < 0.01 and abs(list[0].start - 2.0) < 0.01,
+		"área arrastada e texto viram uma correção %s" % [list])
+	# trecho, do tipo ajustado na cena 3D
+	corrections.seek(seconds - 1.5)
+	corrections._toggle_end()
+	corrections.seek(seconds - 0.5)
+	corrections.type_select.select(1)
+	corrections.text_edit.text = "o barco sai do lugar"
+	corrections.save_item()
+	list = Corrections.items(Project.data)
+	_ck(list.size() == 2 and abs(list[1].end - list[1].start - 1.0) < 0.1 and list[1].type == "scene" and list[1].area.is_empty(), "trecho marcado %s" % [list[-1]])
+	corrections.edit_item(list[0].id)
+	corrections.text_edit.text = "o peixe pula alto demais, deve sair só um pouco da água"
+	corrections.save_item()
+	_ck(Corrections.items(Project.data).size() == 2 and Corrections.items(Project.data)[0].text.ends_with("da água"), "editar troca o texto sem duplicar")
+	corrections.seek(2.0)
+	for i in 5:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("correcoes-tela.png")
+	var profile: Dictionary = Shots.profiles()[0].duplicate()
+	profile.merge({"short_edge": 180, "size_multiple": 4, "min_frames": 39, "max_frames": 90}, true)
+	await _export_corrections(profile)
+	var zip := ZIPReader.new()
+	if zip.open(last_export_dir) != OK:
+		_ck(false, "o pacote não abre: " + last_export_dir)
+		print("CORRECAO fim")
+		return
+	var files := zip.get_files()
+	var pack = JSON.parse_string(zip.read_file("correcoes.json").get_string_from_utf8())
+	var readme := zip.read_file("LEIA-ME.md").get_string_from_utf8()
+	_ck(pack is Dictionary and pack.items.size() == 2 and "peixe" in readme and "barco" in readme and not "FIX_" in readme, "pacote: índice e LEIA-ME com as duas correções")
+	_ck(files.has("correcoes/01/quadro.jpg") and files.has("correcoes/01/quadro_marcado.jpg") and files.has("correcoes/02/quadro_fim.jpg"), "pacote: quadros do vídeo, com a área marcada")
+	var frame := Image.new()
+	frame.load_jpg_from_buffer(zip.read_file("correcoes/01/quadro_marcado.jpg"))
+	var px := frame.get_pixel(int(frame.get_width() * 0.4), int(frame.get_height() * 0.3) - 2)
+	_ck(px.r > 0.8 and px.g < 0.35 and px.b < 0.35, "pacote: o contorno vermelho está na área (%s)" % px)
+	var shots: Array = pack.shots if pack is Dictionary else []
+	if off:
+		_ck(shots.is_empty() and not Array(files).any(func(f): return String(f).begins_with("tomadas/")), "vídeo de outra duração: só os quadros do vídeo, sem tomadas 3D")
+	else:
+		var total_shots := Shots.plan(_direction_scenes("film"), profile).size()
+		_ck(shots.size() >= 1 and shots.size() < total_shots, "pacote: só as tomadas afetadas (%d de %d)" % [shots.size(), total_shots])
+		var complete := true
+		for s in shots:
+			for f in ["prompt.md", "tomada.json", "inicio.jpg", "fim.jpg"]:
+				complete = complete and files.has(s.dir + "/" + f)
+			complete = complete and (files.has(s.dir + "/previs.mp4") or Array(files).any(func(p): return String(p).begins_with(s.dir + "/previs_frames/")))
+			var prompt := zip.read_file(s.dir + "/prompt.md").get_string_from_utf8()
+			complete = complete and TranslationServer.translate("FIX_PROMPT_TITLE") in prompt
+		_ck(complete, "pacote: cada tomada afetada tem previs, quadros e o prompt com a correção")
+		_ck(Array(files).any(func(f): return String(f).ends_with("video_antes.jpg") or String(f).ends_with("video_depois.jpg")), "pacote: quadros vizinhos do vídeo para a emenda")
+		_ck(not files.has("filme/previs.mp4"), "pacote: sem o filme inteiro")
+	zip.close()
+	corrections.close()
+	_ck(not corrections.visible and world.look == "beauty" and not exporting, "fechar volta ao editor")
+	print("CORRECAO fim")
 
 
 # ---------------------------------------------------------------- prova das transições (desktop/CI)

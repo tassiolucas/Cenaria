@@ -53,6 +53,18 @@ jobs:
             grep -q "TRANSICAO fim" transicao.log
             test "$(grep -c 'TRANSICAO ok' transicao.log)" -ge 10
           done
+      - name: Prova das correções do vídeo gerado (importar, marcar na tela e exportar o pacote)
+        run: |
+          E=~/.local/share/godot/app_userdata/Cenaria/Exportados
+          export CENARIA_FFMPEG=$(which ffmpeg)
+          for m in "" fora; do
+            rm -rf $E
+            xvfb-run -a -s "-screen 0 1400x1100x24" godot --path app --rendering-driver opengl3 --rendering-method gl_compatibility -- --lang pt --shot correcoes.png raffi correcoes $m | tee correcoes.log
+            grep "CORRECAO " correcoes.log
+            if grep -q "CORRECAO FALHA" correcoes.log; then exit 1; fi
+            grep -q "CORRECAO fim" correcoes.log
+            test "$(grep -c 'CORRECAO ok' correcoes.log)" -ge 9
+          done
       - name: Prova de gravação (desktop, sequência de PNG, com o roteiro ao lado)
         run: |
           E=~/.local/share/godot/app_userdata/Cenaria/Exportados

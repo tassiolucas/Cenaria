@@ -382,3 +382,48 @@ PKG_JOIN_cut,corte seco em relação à anterior,hard cut from the previous one,
 PKG_JOIN_continue,"continua a anterior sem corte","continues the previous one with no cut","continúa la anterior sin corte"
 PKG_CAST,Em quadro,In frame,En cuadro
 PKG_REF,(referência: %s),(reference: %s),(referencia: %s)
+FIX_TITLE,Correções do vídeo,Video fixes,Correcciones del video
+FIX_IMPORT,Importar vídeo,Import video,Importar video
+FIX_EXPORT,Exportar correções,Export fixes,Exportar correcciones
+FIX_EXPORT_FOR,Pacote de correção: %s,Fix package: %s,Paquete de corrección: %s
+FIX_CLOSE,Fechar,Close,Cerrar
+FIX_PREVIS,Prévia 3D no mesmo instante,3D previs at the same moment,Previs 3D en el mismo instante
+FIX_SHOW_PREVIS,Prévia 3D,3D previs,Previs 3D
+FIX_MISMATCH,"O vídeo e o filme 3D (%s) têm durações diferentes: o pacote vai só com os quadros do vídeo, sem tomadas 3D.","The video and the 3D film (%s) have different lengths: the package will carry only video frames, no 3D shots.","El video y la película 3D (%s) tienen duraciones distintas: el paquete llevará solo los cuadros del video, sin tomas 3D."
+FIX_NO_VIDEO,Importe o vídeo que a IA gerou,Import the video the AI generated,Importa el video que generó la IA
+FIX_VIDEO_GONE,O vídeo não está neste aparelho: importe de novo,The video is not on this device: import it again,El video no está en este dispositivo: impórtalo de nuevo
+FIX_READING,Lendo o vídeo,Reading the video,Leyendo el video
+FIX_IMPORTED,Vídeo importado. Pause no erro e marque a área.,Video imported. Pause on the mistake and mark the area.,Video importado. Pausa en el error y marca el área.
+FIX_IMPORT_FAILED,Não consegui abrir o vídeo: %s,Could not open the video: %s,No pude abrir el video: %s
+FIX_SAVED,Pacote salvo,Package saved,Paquete guardado
+FIX_AT,Em %s,At %s,En %s
+FIX_RANGE,Vale até outro instante,Applies up to another moment,Vale hasta otro instante
+FIX_ONE_INSTANT,Vale só um instante,Single moment only,Vale solo un instante
+FIX_DRAG,Arraste o dedo no vídeo para marcar a área (sem marca: o quadro inteiro).,Drag on the video to mark the area (no mark: the whole frame).,Arrastra en el video para marcar el área (sin marca: el cuadro entero).
+FIX_HINT,O que está errado e como deve ficar,What is wrong and how it should look,Qué está mal y cómo debe quedar
+FIX_ADD,Adicionar correção,Add fix,Añadir corrección
+FIX_SAVE,Salvar correção,Save fix,Guardar corrección
+FIX_CANCEL,Limpar,Clear,Limpiar
+FIX_EMPTY,Nenhuma correção ainda.,No fixes yet.,Aún no hay correcciones.
+FIX_TYPE_look,Aparência (a IA ajusta pelo texto),Appearance (the AI fixes it from the text),Apariencia (la IA la ajusta con el texto)
+FIX_TYPE_scene,"Posição, câmera ou tempo","Position, camera or timing","Posición, cámara o tiempo"
+FIX_AREA_ALL,quadro inteiro,whole frame,cuadro entero
+FIX_LEFT,à esquerda,left,a la izquierda
+FIX_CENTER,no centro,center,al centro
+FIX_RIGHT,à direita,right,a la derecha
+FIX_TOP,em cima,top,arriba
+FIX_MIDDLE,no meio,middle,en medio
+FIX_BOTTOM,embaixo,bottom,abajo
+FIX_PROMPT_TITLE,Correções nesta tomada,Fixes in this shot,Correcciones en esta toma
+FIX_IN_SHOT,aos %s desta tomada; quadros em `%s/`,at %s of this shot; frames in `%s/`,a los %s de esta toma; cuadros en `%s/`
+FIX_KEEP,"Corrija só o que está listado. O resto deve continuar igual ao vídeo anterior, e a tomada precisa emendar com `video_antes.jpg` e `video_depois.jpg`, quando existirem.","Fix only what is listed. Everything else must stay as in the previous video, and the shot must join with `video_antes.jpg` and `video_depois.jpg` when present.","Corrige solo lo listado. Lo demás debe seguir igual que en el video anterior, y la toma debe empalmar con `video_antes.jpg` y `video_depois.jpg` cuando existan."
+FIX_PKG_TITLE,Correções: %s (rodada %d),Fixes: %s (round %d),Correcciones: %s (ronda %d)
+FIX_PKG_INTRO,"Correções do vídeo `%s` (%s, %dx%d) que você já gerou. Os tempos são os desse vídeo.","Fixes for the video `%s` (%s, %dx%d) you already generated. Times refer to that video.","Correcciones del video `%s` (%s, %dx%d) que ya generaste. Los tiempos son los de ese video."
+FIX_RULE_1,Refaça só os trechos com correção e mantenha o restante do vídeo como está.,Redo only the parts with fixes and keep the rest of the video as it is.,Rehaz solo los tramos con corrección y mantén el resto del video como está.
+FIX_RULE_2,"Em `correcoes/NN/`, `quadro.jpg` é o quadro do vídeo no instante marcado e `quadro_marcado.jpg` mostra a área em vermelho (o contorno não faz parte da cena).","In `correcoes/NN/`, `quadro.jpg` is the video frame at the marked moment and `quadro_marcado.jpg` shows the area in red (the outline is not part of the scene).","En `correcoes/NN/`, `quadro.jpg` es el cuadro del video en el instante marcado y `quadro_marcado.jpg` muestra el área en rojo (el contorno no es parte de la escena)."
+FIX_RULE_3,"Não mude personagens, cenário, luz nem câmera fora do que a correção pede.","Do not change characters, set, light or camera beyond what the fix asks.","No cambies personajes, escenario, luz ni cámara más allá de lo que pide la corrección."
+FIX_RULE_SHOTS,"Em `tomadas/NN/` está a cena 3D atualizada só das tomadas afetadas (previs, profundidade, máscaras e `prompt.md`). Onde a correção é de posição, câmera ou tempo, o previs manda.","`tomadas/NN/` holds the updated 3D scene of the affected shots only (previs, depth, masks and `prompt.md`). For position, camera or timing fixes, the previs wins.","En `tomadas/NN/` está la escena 3D actualizada solo de las tomas afectadas (previs, profundidad, máscaras y `prompt.md`). En correcciones de posición, cámara o tiempo, manda el previs."
+FIX_RULE_NO_SHOTS,Este pacote não traz cena 3D: use os quadros do vídeo e o texto de cada correção.,This package has no 3D scene: use the video frames and each fix's text.,Este paquete no trae escena 3D: usa los cuadros del video y el texto de cada corrección.
+FIX_LIST,Correções,Fixes,Correcciones
+FIX_SHOTS,Tomadas a refazer,Shots to redo,Tomas a rehacer
+FIX_ITEMS,correções,fixes,correcciones

@@ -28,6 +28,9 @@ public:
 	/// cópia temporária ("" se cancelar); export_file grava uma cópia onde a pessoa escolher e emite file_exported(ok).
 	void pick_file();
 	void export_file(const String &p_path);
+	/// Quadros de um vídeo em JPEG (p_dir/00000.jpg, 00001.jpg, …), p_fps por segundo, com o lado maior até
+	/// p_max_edge. Assíncrono: emite frames_progress(feitos, total) e, no fim, frames_done(erro).
+	void extract_frames(const String &p_path, const String &p_dir, int p_fps, int p_max_edge);
 
 	~CenariaVideo();
 };

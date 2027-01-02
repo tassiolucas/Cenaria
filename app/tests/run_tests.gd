@@ -468,6 +468,7 @@ func _initialize() -> void:
 	check(Continuity.jumps(split, 1).is_empty() and Continuity.sync(split).is_empty(), "continuidade: cena cortada em duas já é contínua")
 
 	_test_zip_plan()
+	_test_corrections()
 	_test_data_migration()
 	print("%d falha(s)" % failures)
 	quit(1 if failures > 0 else 0)
@@ -490,6 +491,23 @@ func _test_data_migration() -> void:
 	for f in [from + "/Projetos/b.cenaria", from + "/logs/x.log", to + "/Projetos/a.cenaria", to + "/Projetos/b.cenaria", to + "/settings.cfg",
 			from + "/Projetos", from + "/logs", to + "/Projetos", from, to, root]:
 		DirAccess.remove_absolute(f)
+
+
+func _test_corrections() -> void:
+	var data := {}
+	Corrections.set_video(data, {"id": "v1", "duration": 40.0})
+	Corrections.add(data, "b", 30.0, 30.0, "look", "  depois  ")
+	Corrections.add(data, "a", 12.0, 10.0, "x", "antes", Rect2(0.9, 0.9, 0.5, 0.5))
+	var list := Corrections.items(data)
+	check(list.map(func(i): return i.id) == ["a", "b"] and list[0].start == 10.0 and list[0].end == 12.0, "correções: em ordem de tempo, trecho direito")
+	check(list[0].type == "look" and list[1].text == "depois" and abs(list[0].area[2] - 0.1) < 0.001 and list[1].area == [], "correções: área contida no quadro")
+	var plan := [{"index": 1, "start": 0.0, "end": 10.0}, {"index": 2, "start": 10.0, "end": 20.0}, {"index": 3, "start": 20.0, "end": 30.0}]
+	check(Corrections.affected(plan, list) == {2: [1], 3: [2]}, "correções: a emenda pertence à tomada que começa; o fim do filme, à última")
+	check(Corrections.affected(plan, [{"start": 5.0, "end": 25.0}]).keys() == [1, 2, 3], "correções: um trecho afeta todas as tomadas que cruza")
+	check(Corrections.matches(40.0, 40.8) and not Corrections.matches(65.8, 30.0), "correções: só alinha com o filme 3D de duração parecida")
+	Corrections.set_video(data, {"id": "v2"})
+	check(data.corrections.round == 2 and Corrections.items(data).is_empty(), "correções: vídeo novo abre outra rodada")
+	check(Corrections.aspect_of(540, 960, "16:9") == "9:16" and Corrections.aspect_of(0, 0, "1:1") == "1:1", "correções: proporção tirada do vídeo")
 
 
 func _test_zip_plan() -> void:

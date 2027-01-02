@@ -1,11 +1,14 @@
 package app.cenaria.video
 
 import android.content.ContentValues
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.provider.MediaStore
 import java.io.File
 import org.godotengine.godot.Godot
 import org.godotengine.godot.plugin.GodotPlugin
+import org.godotengine.godot.plugin.SignalInfo
 import org.godotengine.godot.plugin.UsedByGodot
 
 /**
@@ -18,6 +21,62 @@ class CenariaVideoPlugin(godot: Godot) : GodotPlugin(godot) {
     private var encoder: Mp4Encoder? = null
 
     override fun getPluginName() = "CenariaVideo"
+
+    private val framesProgress = SignalInfo("frames_progress", Integer::class.java, Integer::class.java)
+    private val framesDone = SignalInfo("frames_done", String::class.java)
+
+    override fun getPluginSignals() = setOf(framesProgress, framesDone)
+
+    /**
+     * Quadros de um vídeo em JPEG (dir/00000.jpg, …), fps por segundo, com o lado maior até maxEdge.
+     * Assíncrono: emite frames_progress(feitos, total) e, no fim, frames_done(erro).
+     */
+    @UsedByGodot
+    fun extract_frames(path: String, dir: String, fps: Int, maxEdge: Int) {
+        Thread {
+            val error = try {
+                extract(path, File(dir), fps, maxEdge)
+                ""
+            } catch (e: Exception) {
+                e.message ?: e.javaClass.simpleName
+            }
+            emitSignal(framesDone.name, error)
+        }.start()
+    }
+
+    private fun extract(path: String, dir: File, fps: Int, maxEdge: Int) {
+        dir.mkdirs()
+        val video = MediaMetadataRetriever()
+        try {
+            video.setDataSource(path)
+            fun meta(key: Int) = video.extractMetadata(key)?.toLongOrNull() ?: 0L
+            val millis = meta(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            var width = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH).toInt()
+            var height = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT).toInt()
+            require(millis > 0 && width > 0 && height > 0) { "o aparelho não consegue ler este vídeo" }
+            // vídeo gravado de lado: o quadro já vem girado
+            if (meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) % 180 != 0L) width = height.also { height = width }
+            val scale = minOf(1.0, maxEdge.toDouble() / maxOf(width, height))
+            val w = (width * scale).toInt() / 2 * 2
+            val h = (height * scale).toInt() / 2 * 2
+            val total = maxOf((millis * fps / 1000).toInt(), 1)
+            for (i in 0 until total) {
+                val us = i * 1_000_000L / fps
+                val frame: Bitmap = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1)
+                    video.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, w, h)
+                else
+                    video.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)?.let { Bitmap.createScaledBitmap(it, w, h, true) })
+                    ?: throw IllegalStateException("não consegui ler o quadro $i")
+                File(dir, "%05d.jpg".format(java.util.Locale.US, i)).outputStream().use {
+                    frame.compress(Bitmap.CompressFormat.JPEG, 85, it)
+                }
+                frame.recycle()
+                if (i % 6 == 0) emitSignal(framesProgress.name, i + 1, total)
+            }
+        } finally {
+            video.release()
+        }
+    }
 
     @UsedByGodot
     fun begin(path: String, width: Int, height: Int, fps: Int, bitrate: Int): String {
