@@ -45,4 +45,19 @@ echo "== Exportar projeto Xcode pelo Godot"
 "$GODOT" --headless --path "$REPO/app" --export-release "iOS" "$REPO/ios/Cenaria.xcodeproj"
 ls -la "$REPO/ios"
 test -f "$REPO/ios/Cenaria.pck"
+
+echo "== Frameworks da Apple usados pelo plugin de vídeo"
+# O plugin é biblioteca estática: o que ele usa precisa ser ligado pelo app, e o Godot não inclui no projeto exportado.
+# Mesma lista do OTHER_LDFLAGS em .github/workflows/ios-testflight.yml.
+python3 - "$REPO/ios/Cenaria.xcodeproj/project.pbxproj" <<'PY'
+import re, sys
+path = sys.argv[1]
+flags = "-framework Photos -framework Security -framework UniformTypeIdentifiers"
+text = open(path, encoding="utf-8").read()
+text, n = re.subn(r'(OTHER_LDFLAGS = "[^"\n]*?)\s*";', lambda m: m.group(1) + " " + flags + '";', text)
+if n == 0:
+    sys.exit("OTHER_LDFLAGS não encontrado no projeto exportado pelo Godot")
+open(path, "w", encoding="utf-8").write(text)
+print(f"frameworks ligados em {n} configurações")
+PY
 echo "== Pronto para o build"
