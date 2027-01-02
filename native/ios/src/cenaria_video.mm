@@ -103,6 +103,58 @@ void CenariaVideo::export_file(const String &p_path) {
 	});
 }
 
+void CenariaVideo::extract_frames(const String &p_path, const String &p_dir, int p_fps, int p_max_edge) {
+	NSString *path = to_ns(p_path);
+	NSString *dir = to_ns(p_dir);
+	const int fps = p_fps > 0 ? p_fps : 12;
+	const int edge = p_max_edge > 0 ? p_max_edge : 960;
+	const uint64_t self_id = get_instance_id();
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		void (^done)(String) = ^(String error) {
+			Object *obj = ObjectDB::get_instance(self_id);
+			if (obj) {
+				obj->call_deferred("emit_signal", "frames_done", error);
+			}
+		};
+		[[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+		AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:nil];
+		const double seconds = CMTimeGetSeconds(asset.duration);
+		if (!(seconds > 0) || [asset tracksWithMediaType:AVMediaTypeVideo].count == 0) {
+			done("o aparelho não consegue ler este vídeo");
+			return;
+		}
+		AVAssetImageGenerator *gen = [AVAssetImageGenerator assetImageGeneratorWithAsset:asset];
+		gen.appliesPreferredTrackTransform = YES;
+		gen.maximumSize = CGSizeMake(edge, edge);
+		gen.requestedTimeToleranceBefore = kCMTimeZero;
+		gen.requestedTimeToleranceAfter = kCMTimeZero;
+		const int total = MAX((int)floor(seconds * fps + 0.001), 1);
+		for (int i = 0; i < total; i++) {
+			@autoreleasepool {
+				NSError *err = nil;
+				CGImageRef image = [gen copyCGImageAtTime:CMTimeMake(i, fps) actualTime:NULL error:&err];
+				if (!image) {
+					done("quadro " + String::num_int64(i) + ": " + from_ns(err.localizedDescription));
+					return;
+				}
+				NSData *jpg = UIImageJPEGRepresentation([UIImage imageWithCGImage:image], 0.85);
+				CGImageRelease(image);
+				if (![jpg writeToFile:[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"%05d.jpg", i]] atomically:NO]) {
+					done("não consegui gravar os quadros (espaço no aparelho?)");
+					return;
+				}
+			}
+			if (i % 6 == 0) {
+				Object *obj = ObjectDB::get_instance(self_id);
+				if (obj) {
+					obj->call_deferred("emit_signal", "frames_progress", i + 1, total);
+				}
+			}
+		}
+		done("");
+	});
+}
+
 void CenariaVideo::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("begin", "path", "width", "height", "fps", "bitrate"), &CenariaVideo::begin);
 	ClassDB::bind_method(D_METHOD("add_frame", "rgba", "index"), &CenariaVideo::add_frame);
@@ -115,6 +167,9 @@ void CenariaVideo::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("export_file", "path"), &CenariaVideo::export_file);
 	ADD_SIGNAL(MethodInfo("file_picked", PropertyInfo(Variant::STRING, "path")));
 	ADD_SIGNAL(MethodInfo("file_exported", PropertyInfo(Variant::BOOL, "ok")));
+	ClassDB::bind_method(D_METHOD("extract_frames", "path", "dir", "fps", "max_edge"), &CenariaVideo::extract_frames);
+	ADD_SIGNAL(MethodInfo("frames_progress", PropertyInfo(Variant::INT, "done"), PropertyInfo(Variant::INT, "total")));
+	ADD_SIGNAL(MethodInfo("frames_done", PropertyInfo(Variant::STRING, "error")));
 }
 
 CenariaVideo::~CenariaVideo() {
